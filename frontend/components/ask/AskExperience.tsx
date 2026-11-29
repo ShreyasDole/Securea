@@ -1,0 +1,494 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowUp, Check, ChevronDown, Clock, Copy, FileText, Maximize2, Mic, Minimize2, Paperclip, Plus, SquarePen, ThumbsDown, ThumbsUp, X,
+  BarChart3, ScanSearch, ShieldCheck, Upload, WifiOff,
+} from "lucide-react";
+import Orb from "@/components/ui/Orb";
+import Dots from "@/components/ui/Dots";
+import BlockView from "./Blocks";
+import Markdown from "./Markdown";
+import VoiceOverlay from "./VoiceOverlay";
+import HistoryDrawer from "./HistoryDrawer";
+import { respond as documentReply } from "@/lib/ask-engine";
+import { API_URL, streamChat, type AgentEvent } from "@/lib/api";
+import { useUser } from "@/lib/user-context";
+import type { Block, Source } from "@/lib/blocks";
+import { cn, uid } from "@/lib/utils";
+
+interface Msg {
+  id: string;
+  role: "user" | "assistant" | "note";
+  text: string;
+  attachment?: string;
+  steps: string[];
+  blocks: Block[];
+  sources: Source[];
+  followUps: string[];
+  status: "streaming" | "done" | "error";
+  engine?: string;
+  error?: string;
+}
+
+const CHIPS = [
+  { label: "Analyse my portfolio", icon: BarChart3, tint: "from-sky-400 to-brand-500" },
+  { label: "How has it performed over the last year?", icon: ScanSearch, tint: "from-violet-400 to-violet-600" },
+  { label: "Check it against the mandate", icon: ShieldCheck, tint: "from-emerald-400 to-emerald-600" },
+  { label: "Upload a statement", icon: Upload, tint: "from-orange-400 to-orange-600" },
+];
+
+const initials = (n: string) => n.split(" ").map((x) => x[0]).slice(0, 2).join("");
+
+export default function AskExperience() {
+  const { userId, me, error } = useUser();
+  const [investorId, setInvestorId] = useState<string | null>(null);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<string | null>(null);
+  const [voice, setVoice] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [wide, setWide] = useState(false);
+  const bottom = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Switching the signed-in user clears the conversation: the new user has different access.
+  useEffect(() => {
+    abortRef.current?.abort();
+    setMsgs([]);
+    setInvestorId(null);
+  }, [userId]);
+
+  useEffect(() => {
+    if (me && !investorId) setInvestorId(me.investors[0]?.investor_id ?? null);
+  }, [me, investorId]);
+
+  const investor = me?.investors.find((i) => i.investor_id === investorId) ?? null;
+  const started = msgs.length > 0;
+  const busy = msgs.some((m) => m.role === "assistant" && m.status === "streaming");
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [msgs]);
+
+  const patch = useCallback((id: string, fn: (m: Msg) => Msg) => setMsgs((all) => all.map((m) => (m.id === id ? fn(m) : m))), []);
+
+  const send = useCallback(
+    async (textArg?: string) => {
+      const text = (textArg ?? input).trim();
+      if ((!text && !attachment) || busy) return;
+      const file = attachment ?? undefined;
+      const query = text || "Review this document";
+      const id = uid();
+      const history = msgs
+        .filter((m) => m.role !== "note" && m.text)
+        .map((m) => ({ role: m.role as "user" | "assistant", text: m.text }));
+
+      setMsgs((all) => [
+        ...all,
+        { id: uid(), role: "user", text: query, attachment: file, steps: [], blocks: [], sources: [], followUps: [], status: "done" },
+        { id, role: "assistant", text: "", steps: [], blocks: [], sources: [], followUps: [], status: "streaming" },
+      ]);
+      setInput("");
+      setPicked(null);
+      setAttachment(null);
+
+      // Document upload is still the local demo flow; everything else is live.
+      if (file) {
+        const r = documentReply(query, { investorId: "inv-1" }, file);
+        let i = 0;
+        const t = setInterval(() => {
+          i += 1;
+          if (i <= r.steps.length) patch(id, (m) => ({ ...m, steps: r.steps.slice(0, i) }));
+          else {
+            clearInterval(t);
+            patch(id, (m) => ({ ...m, text: r.text, blocks: r.blocks as Block[], sources: r.sources, followUps: r.followUps, status: "done", engine: "demo" }));
+          }
+        }, 450);
+        return;
+      }
+
+      const ctl = new AbortController();
+      abortRef.current = ctl;
+      const onEvent = (e: AgentEvent) => {
+        patch(id, (m) => {
+          switch (e.type) {
+            case "step": return { ...m, steps: [...m.steps, e.text] };
+            case "block": return { ...m, blocks: [...m.blocks, e.block] };
+            case "text": return { ...m, text: m.text + e.delta };
+            case "sources": return { ...m, sources: e.sources };
+            case "followups": return { ...m, followUps: e.items };
+            case "error": return { ...m, error: e.message };
+            case "done": return { ...m, status: "done", engine: e.engine };
+          }
+        });
+      };
+      try {
+        await streamChat({ userId, message: query, investorId: investorId ?? undefined, history }, onEvent, ctl.signal);
+        patch(id, (m) => (m.status === "streaming" ? { ...m, status: "done" } : m));
+      } catch (e: any) {
+        if (e.name === "AbortError") return;
+        patch(id, (m) => ({ ...m, status: "error", error: e.message || "Could not reach the SECUREA backend." }));
+      }
+    },
+    [input, attachment, busy, msgs, userId, investorId, patch],
+  );
+
+  const chooseChip = (label: string) => {
+    if (label === "Upload a statement") {
+      fileRef.current?.click();
+      return;
+    }
+    setPicked(label);
+    setInput(label);
+    inputRef.current?.focus();
+  };
+
+  const newConversation = () => {
+    abortRef.current?.abort();
+    setMsgs([]);
+    setInput("");
+    setPicked(null);
+    setAttachment(null);
+  };
+
+  const switchInvestor = (id: string) => {
+    setPickerOpen(false);
+    if (id === investorId) return;
+    setInvestorId(id);
+    const next = me?.investors.find((i) => i.investor_id === id);
+    if (started && next)
+      setMsgs((m) => [...m, { id: uid(), role: "note", text: `Context switched to ${next.investor_name}`, steps: [], blocks: [], sources: [], followUps: [], status: "done" }]);
+  };
+
+  const last = [...msgs].reverse().find((m) => m.role === "assistant");
+  const followUps = last && last.status === "done" ? last.followUps : [];
+
+  return (
+    <div className="relative mx-auto flex min-h-[calc(100vh-56px)] max-w-[1400px] items-center justify-center px-4 pb-8 pt-2">
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".pdf,.xlsx,.xls,.csv"
+        className="sr-only"
+        aria-label="Attach a financial document"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            setAttachment(f.name);
+            inputRef.current?.focus();
+          }
+          e.target.value = "";
+        }}
+      />
+
+      <motion.section
+        layout
+        transition={{ type: "spring", stiffness: 220, damping: 30 }}
+        aria-label="Ask SECUREA"
+        className={cn(
+          "relative flex w-full flex-col rounded-[24px] border border-white bg-white shadow-float",
+          started ? (wide ? "h-[calc(100vh-84px)] max-w-[1040px]" : "h-[calc(100vh-84px)] max-w-[760px]") : "max-w-[580px]",
+        )}
+      >
+        {!started && (
+          <>
+            <Dots side="right" className="absolute right-full top-1/2 hidden -translate-y-1/2 lg:block" />
+            <Dots side="left" className="absolute left-full top-1/2 hidden -translate-y-1/2 lg:block" />
+          </>
+        )}
+
+        {/* header */}
+        <div className="flex items-center justify-between gap-3 px-5 pb-1 pt-4">
+          <h1 className="text-[15px] font-semibold tracking-tight text-ink">{started ? "Ask SECUREA" : "SECUREA"}</h1>
+          <div className="flex items-center gap-1.5">
+            {me && me.investors.length > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setPickerOpen((v) => !v)}
+                  aria-haspopup="listbox"
+                  aria-expanded={pickerOpen}
+                  className="focus-ring flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-2 hover:bg-brand-50"
+                >
+                  <span className="grid h-5 w-5 place-items-center rounded-full bg-brand-100 text-[10px] font-semibold text-brand-700">
+                    {investor ? initials(investor.investor_name) : "—"}
+                  </span>
+                  <span className="max-w-[160px] truncate">{investor?.investor_name ?? "Select investor"}</span>
+                  <ChevronDown size={13} />
+                </button>
+                <AnimatePresence>
+                  {pickerOpen && (
+                    <motion.ul
+                      role="listbox"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      className="scroll-thin absolute right-0 z-20 mt-2 max-h-72 w-64 overflow-y-auto rounded-2xl border border-line bg-white p-1.5 shadow-float"
+                    >
+                      {me.investors.map((i) => (
+                        <li key={i.investor_id}>
+                          <button
+                            role="option"
+                            aria-selected={i.investor_id === investorId}
+                            onClick={() => switchInvestor(i.investor_id)}
+                            className="focus-ring flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-brand-50"
+                          >
+                            <span className="flex-1">
+                              <span className="block text-[12.5px] font-medium text-ink">{i.investor_name}</span>
+                              <span className="block text-[11px] text-ink-3">{i.investor_id} · {i.investor_classification}</span>
+                            </span>
+                            {i.investor_id === investorId && <Check size={15} className="text-brand-600" />}
+                          </button>
+                        </li>
+                      ))}
+                    </motion.ul>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+            <IconBtn label="Conversation history" onClick={() => setHistoryOpen(true)}><Clock size={17} /></IconBtn>
+            {started && <IconBtn label="New conversation" onClick={newConversation}><SquarePen size={17} /></IconBtn>}
+            {started && (
+              <IconBtn label={wide ? "Narrow view" : "Expand view"} onClick={() => setWide((w) => !w)} className="hidden md:grid">
+                {wide ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+              </IconBtn>
+            )}
+          </div>
+        </div>
+
+        {/* body */}
+        {!started ? (
+          <div className="flex flex-col items-center px-6 pt-2">
+            <Orb size={60} />
+            {error && !me ? (
+              <div className="-mt-3 flex max-w-sm items-start gap-2 rounded-2xl bg-rose-50 px-3.5 py-2.5 text-[12px] text-rose-700" role="alert">
+                <WifiOff size={14} className="mt-0.5 shrink-0" />
+                <span>Can't reach the SECUREA backend at {API_URL}. Start it with <code className="rounded bg-white/70 px-1">npm run dev</code> in <code className="rounded bg-white/70 px-1">backend/</code>.</span>
+              </div>
+            ) : (
+              <p className="-mt-3 text-center text-[13.5px] text-ink-3">
+                {investor ? <>Ask about <span className="text-ink-2">{investor.investor_name}</span>, upload a statement, or check a mandate.</> : me ? "No investors are assigned to your role. Ask about a strategy or the firm instead." : "Connecting…"}
+              </p>
+            )}
+            <div className="mt-4 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Suggested prompts">
+              {CHIPS.map(({ label, icon: Icon, tint }) => (
+                <button
+                  key={label}
+                  onClick={() => chooseChip(label)}
+                  className={cn(
+                    "focus-ring flex items-center gap-3 rounded-2xl border bg-white px-3.5 py-3 text-left text-[13px] font-medium text-ink shadow-chip transition hover:-translate-y-0.5 hover:border-brand-300",
+                    picked === label ? "border-brand-400 ring-2 ring-brand-100" : "border-line",
+                  )}
+                >
+                  <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br text-white shadow-md", tint)}>
+                    <Icon size={15} />
+                  </span>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="scroll-thin flex-1 overflow-y-auto px-6 pb-4" aria-live="polite">
+            <div className="mx-auto max-w-[680px] space-y-6 pt-3">
+              {msgs.map((m) => (
+                <MessageView key={m.id} m={m} />
+              ))}
+              {followUps.length > 0 && !busy && (
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-wrap gap-2 pl-11">
+                  {followUps.map((f) => (
+                    <button key={f} onClick={() => send(f)} className="focus-ring rounded-full border border-line bg-white px-3.5 py-1.5 text-[12px] text-ink-2 shadow-chip transition hover:border-brand-300 hover:text-brand-700">
+                      {f}
+                    </button>
+                  ))}
+                </motion.div>
+              )}
+              <div ref={bottom} />
+            </div>
+          </div>
+        )}
+
+        {/* input */}
+        <div className="px-4 pb-4 pt-3">
+          <div className={cn("mx-auto", started && "max-w-[680px]")}>
+            {attachment && (
+              <div className="mb-2 flex w-fit items-center gap-2 rounded-full border border-line bg-white py-1 pl-3 pr-1.5 text-xs text-ink-2 shadow-chip">
+                <FileText size={14} className="text-brand-600" />
+                <span className="max-w-[240px] truncate">{attachment}</span>
+                <button onClick={() => setAttachment(null)} aria-label="Remove attachment" className="focus-ring grid h-5 w-5 place-items-center rounded-full hover:bg-canvas"><X size={12} /></button>
+              </div>
+            )}
+            <form
+              onSubmit={(e) => { e.preventDefault(); send(); }}
+              className={cn(
+                "flex items-center gap-2 rounded-full border bg-canvas p-1.5 transition",
+                input ? "border-brand-400 bg-white ring-4 ring-brand-100/70" : "border-line focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-100/70",
+              )}
+            >
+              <button type="button" onClick={() => fileRef.current?.click()} aria-label="Attach a file" className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-ink-2 shadow-chip transition hover:text-brand-600">
+                <Paperclip size={16} />
+              </button>
+              <input
+                ref={inputRef}
+                value={input}
+                onChange={(e) => { setInput(e.target.value); setPicked(null); }}
+                placeholder={started ? "Ask a follow-up…" : "Ask me anything…"}
+                aria-label="Ask SECUREA"
+                className="min-w-0 flex-1 bg-transparent px-2 text-[13.5px] text-ink outline-none placeholder:text-ink-4"
+              />
+              <button type="button" onClick={() => setVoice(true)} aria-label="Use voice" className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-ink-2 shadow-chip transition hover:text-brand-600">
+                <Mic size={16} />
+              </button>
+              <button
+                type="submit"
+                disabled={(!input.trim() && !attachment) || busy}
+                aria-label="Send"
+                className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-500 text-white shadow-glow transition hover:bg-brand-600 disabled:bg-brand-200 disabled:shadow-none"
+              >
+                <ArrowUp size={17} />
+              </button>
+            </form>
+            {started && (
+              <p className="mt-2 text-center text-[10.5px] text-ink-4">
+                Demo data. Every figure comes from the calculation engine; SECUREA explains it and shows its sources.
+              </p>
+            )}
+          </div>
+        </div>
+      </motion.section>
+
+      <AnimatePresence>
+        {voice && (
+          <VoiceOverlay
+            onClose={() => setVoice(false)}
+            onDone={(t) => { setVoice(false); if (t) send(t); }}
+          />
+        )}
+      </AnimatePresence>
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        onPick={(title) => { setHistoryOpen(false); newConversation(); setTimeout(() => send(title), 60); }}
+        onNew={() => { setHistoryOpen(false); newConversation(); }}
+      />
+    </div>
+  );
+}
+
+function IconBtn({ label, onClick, children, className }: { label: string; onClick: () => void; children: React.ReactNode; className?: string }) {
+  return (
+    <button onClick={onClick} aria-label={label} title={label} className={cn("focus-ring grid h-9 w-9 place-items-center rounded-full text-ink-3 transition hover:bg-canvas hover:text-ink", className)}>
+      {children}
+    </button>
+  );
+}
+
+function MessageView({ m }: { m: Msg }) {
+  const [showSources, setShowSources] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  if (m.role === "note") {
+    return (
+      <div className="flex items-center gap-3 text-xs text-ink-3">
+        <span className="h-px flex-1 bg-line" />{m.text}<span className="h-px flex-1 bg-line" />
+      </div>
+    );
+  }
+  if (m.role === "user") {
+    return (
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col items-end gap-1.5">
+        {m.attachment && (
+          <span className="flex items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2 text-xs text-ink-2 shadow-chip">
+            <FileText size={14} className="text-brand-600" />{m.attachment}
+          </span>
+        )}
+        <p className="max-w-[85%] rounded-3xl rounded-br-lg bg-brand-500 px-4 py-2.5 text-[13.5px] text-white shadow-glow">{m.text}</p>
+      </motion.div>
+    );
+  }
+
+  const streaming = m.status === "streaming";
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex gap-3">
+      <div className="mt-0.5 shrink-0">
+        <Orb size={14} state={streaming ? "thinking" : "idle"} className="!h-8 !w-8" />
+      </div>
+      <div className="min-w-0 flex-1 space-y-3">
+        {streaming && m.steps.length === 0 && <p className="flex items-center gap-2 text-[12px] text-brand-600"><span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />Thinking…</p>}
+        {m.steps.length > 0 &&
+          (streaming ? (
+            <ul className="space-y-1" aria-label="Progress">
+              {m.steps.map((s, i) => {
+                const active = i === m.steps.length - 1 && !m.text;
+                return (
+                  <li key={i} className={cn("flex items-center gap-2 text-[12px]", active ? "text-brand-600" : "text-ink-3")}>
+                    {active ? <span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" /> : <Check size={12} className="text-emerald-600" />}
+                    {s}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-ink-3">{m.steps.length} step{m.steps.length > 1 ? "s" : ""} · {m.steps.join(" → ")}</p>
+          ))}
+
+        {m.blocks.map((b, i) => (
+          <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+            <BlockView block={b} />
+          </motion.div>
+        ))}
+
+        {m.text && <Markdown text={m.text} />}
+
+        {m.error && (
+          <p className="rounded-xl bg-rose-50 px-3 py-2 text-[12px] text-rose-700" role="alert">
+            {m.status === "error" ? m.error : `Note: ${m.error}`}
+          </p>
+        )}
+
+        {m.status === "done" && (
+          <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-ink-3">
+              {m.sources.length > 0 && (
+                <button onClick={() => setShowSources((v) => !v)} aria-expanded={showSources} className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 font-medium text-ink-2 hover:border-brand-300">
+                  <Plus size={12} className={cn("transition-transform", showSources && "rotate-45")} /> {m.sources.length} sources
+                </button>
+              )}
+              {m.engine && <span>{m.engine === "gemini" ? "Gemini" : m.engine === "offline" ? "Built-in planner" : "Demo"}</span>}
+              <span className="ml-auto flex items-center gap-0.5">
+                <button
+                  aria-label="Copy answer"
+                  onClick={() => { navigator.clipboard?.writeText(m.text.replace(/\*\*/g, "")); setCopied(true); setTimeout(() => setCopied(false), 1200); }}
+                  className="focus-ring grid h-7 w-7 place-items-center rounded-full hover:bg-canvas"
+                >
+                  {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                </button>
+                <button aria-label="Helpful" className="focus-ring grid h-7 w-7 place-items-center rounded-full hover:bg-canvas"><ThumbsUp size={14} /></button>
+                <button aria-label="Not helpful" className="focus-ring grid h-7 w-7 place-items-center rounded-full hover:bg-canvas"><ThumbsDown size={14} /></button>
+              </span>
+            </div>
+            <AnimatePresence>
+              {showSources && (
+                <motion.ul initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {m.sources.map((s) => (
+                      <li key={s.label} className="rounded-xl border border-line bg-canvas/60 px-3 py-2">
+                        <p className="text-[12px] font-medium text-ink">{s.label}</p>
+                        <p className="text-[11px] text-ink-3">{s.detail}</p>
+                      </li>
+                    ))}
+                  </div>
+                </motion.ul>
+              )}
+            </AnimatePresence>
+          </>
+        )}
+      </div>
+    </motion.div>
+  );
+}

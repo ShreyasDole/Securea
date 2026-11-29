@@ -1,0 +1,6 @@
+node_modules/
+.pgdata/
+.env
+
+# Dataset (CSVs, generated KYC and statement documents). Not committed.
+data/

@@ -1,0 +1,79 @@
+"use client";
+
+import { cn } from "@/lib/utils";
+
+/** Small, safe markdown renderer for assistant text: headings, lists, rules, bold, italic, code. No HTML is ever injected. */
+function inline(text: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let i = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const t = m[0];
+    if (t.startsWith("**")) out.push(<b key={i++} className="font-semibold text-ink">{t.slice(2, -2)}</b>);
+    else if (t.startsWith("`")) out.push(<code key={i++} className="rounded bg-canvas px-1 py-0.5 text-[0.92em] text-ink-2">{t.slice(1, -1)}</code>);
+    else out.push(<i key={i++}>{t.slice(1, -1)}</i>);
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+export default function Markdown({ text, className }: { text: string; className?: string }) {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const nodes: React.ReactNode[] = [];
+  let list: { ordered: boolean; items: { depth: number; text: string }[] } | null = null;
+  let para: string[] = [];
+  let k = 0;
+
+  const flushPara = () => {
+    if (para.length) nodes.push(<p key={k++} className="leading-relaxed">{inline(para.join(" "))}</p>);
+    para = [];
+  };
+  const flushList = () => {
+    if (!list) return;
+    const Tag = list.ordered ? "ol" : "ul";
+    nodes.push(
+      <Tag key={k++} className={cn("space-y-1 pl-5", list.ordered ? "list-decimal" : "list-disc")}>
+        {list.items.map((it, i) => (
+          <li key={i} style={{ marginLeft: it.depth * 14 }} className="leading-relaxed marker:text-ink-4">{inline(it.text)}</li>
+        ))}
+      </Tag>,
+    );
+    list = null;
+  };
+
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    const ul = line.match(/^(\s*)[-*•]\s+(.*)$/);
+    const ol = line.match(/^(\s*)\d+[.)]\s+(.*)$/);
+    if (!line.trim()) {
+      flushPara();
+      flushList();
+    } else if (/^-{3,}$/.test(line.trim())) {
+      flushPara();
+      flushList();
+      nodes.push(<hr key={k++} className="border-line" />);
+    } else if (h) {
+      flushPara();
+      flushList();
+      nodes.push(<p key={k++} className="pt-1 text-[12.5px] font-semibold text-ink">{inline(h[2])}</p>);
+    } else if (ul || ol) {
+      flushPara();
+      const m = (ul ?? ol)!;
+      const ordered = !!ol && !ul;
+      if (list && list.ordered !== ordered) flushList();
+      list = list ?? { ordered, items: [] };
+      list.items.push({ depth: Math.min(Math.floor(m[1].length / 2), 2), text: m[2] });
+    } else {
+      flushList();
+      para.push(line.trim());
+    }
+  }
+  flushPara();
+  flushList();
+  return <div className={cn("space-y-2 text-[13.5px] text-ink-2", className)}>{nodes}</div>;
+}

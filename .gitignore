@@ -9,3 +9,7 @@ __pycache__/
 dist/
 build/
 *.log
+
+# Mock datasets and source drops (large CSVs and sample documents). Not committed.
+data_raw/
+*.zip

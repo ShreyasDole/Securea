@@ -1,23 +1,24 @@
 import type { Metadata } from "next";
+import { Funnel_Display } from "next/font/google";
 import "./globals.css";
-import Shell from "@/components/layout/Shell";
-import { ThemeProvider } from "@/lib/theme-context";
-import { FirmProvider } from "@/lib/firm-context";
+import TopBar from "@/components/layout/TopBar";
+import { UserProvider } from "@/lib/user-context";
+
+const funnel = Funnel_Display({ subsets: ["latin"], variable: "--font-funnel", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "SECUREA — Financial Operating Platform",
-  description: "The System of Financial Decisions",
+  title: "SECUREA",
+  description: "A Financial Twin you operate through conversation",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning data-theme="dark">
-      <body>
-        <FirmProvider>
-          <ThemeProvider>
-            <Shell>{children}</Shell>
-          </ThemeProvider>
-        </FirmProvider>
+    <html lang="en" className={funnel.variable}>
+      <body className="page-wash min-h-screen">
+        <UserProvider>
+          <TopBar />
+          <main className="pt-14">{children}</main>
+        </UserProvider>
       </body>
     </html>
   );
