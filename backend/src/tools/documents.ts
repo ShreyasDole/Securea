@@ -7,7 +7,7 @@ import { matchDocument } from "../documents/match.js";
 import { canSeeDocument, getDocument, listDocuments, type FullDoc, type StoredDoc } from "../documents/store.js";
 import type { CompareResult, DocType } from "../documents/types.js";
 import type { Block, Source } from "../blocks.js";
-import type { ToolCtx, ToolDef } from "./index.js";
+import type { ToolCtx, ToolDef } from "./types.js";
 
 const SRC_DOC = (d: { fileName: string; docType: string }): Source => ({ label: "Uploaded document", detail: `${d.fileName} (${d.docType.replace(/_/g, " ").toLowerCase()})` });
 const SRC_TWIN: Source = { label: "Financial Twin", detail: "Resolved from connected sources by source priority" };
@@ -196,3 +196,7 @@ const getDocumentTool: ToolDef = {
 };
 
 export const documentTools: ToolDef[] = [compareDocument, searchDocuments, getDocumentTool];
+
+// Module contract for tools/index.ts
+export const TOOLS: ToolDef[] = documentTools;
+export const OFFLINE_ROUTES: import("./types.js").OfflineRoute[] = [];

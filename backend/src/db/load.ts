@@ -6,7 +6,7 @@ import { parse } from "csv-parse/sync";
 import { config } from "../config.js";
 import { getDb, closeDb } from "./client.js";
 import { migrateDocuments } from "../documents/store.js";
-import { migrateWriteLayer, replayAppliedChanges } from "../documents/write-layer.js";
+import { migrateWriteLayer, replayAppliedChanges as replayLocalChanges } from "../documents/write-layer.js";
 
 type Col = { orig: string; name: string; type: "text" | "double precision" | "date" };
 
@@ -103,12 +103,19 @@ export async function loadAll(log: (s: string) => void = console.log) {
 
   await db.exec(fs.readFileSync(new URL("./views.sql", import.meta.url), "utf8"));
   log("  views created");
+  // Schema `app` (mutable Twin state) survives the rebuild; re-apply approved Twin edits on top of the fresh CSV data.
+  const { migrate } = await import("./migrate.js");
+  await migrate(log);
+  const { replayAppliedChanges } = await import("../twin/changes.js");
+  const r = await replayAppliedChanges(log);
+  log(`  replayed ${r.applied} approved Twin change(s)${r.skipped ? `, ${r.skipped} skipped` : ""}`);
+
   // uploaded documents live in the app schema, which a reload does not touch; this adds the seeded eight if missing
   await migrateDocuments();
   log("  documents ready");
-  // approved edits live in the app schema: put them back on top of the freshly loaded tables
+  // document-driven edits (local write layer) are put back on top of the freshly loaded tables
   await migrateWriteLayer();
-  const replayed = await replayAppliedChanges();
+  const replayed = await replayLocalChanges();
   log(`  ${replayed} applied change set(s) replayed`);
   return summary;
 }

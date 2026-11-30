@@ -5,7 +5,7 @@ import { q } from "../db/client.js";
 import { can, requireCap } from "../auth/principal.js";
 import { getDocument } from "../documents/store.js";
 import { listApprovals } from "../documents/write-layer.js";
-import type { ToolDef } from "./index.js";
+import type { ToolDef } from "./types.js";
 
 interface Row {
   id: string;

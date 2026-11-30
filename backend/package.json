@@ -9,7 +9,8 @@
     "load": "tsx src/db/load.ts",
     "check": "tsc --noEmit",
     "eval": "tsx test/eval/run-eval.ts",
-    "test": "node --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\""
+    "test": "node --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "test:unit": "node --import tsx --test \"test/unit/**/*.test.ts\""
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

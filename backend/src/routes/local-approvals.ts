@@ -40,3 +40,8 @@ export function registerApprovalRoutes(app: FastifyInstance, principalOf: (req: 
     }
   });
 }
+
+export async function register(app: FastifyInstance) {
+  const { principalOf } = await import("../auth/request.js");
+  registerApprovalRoutes(app, principalOf);
+}

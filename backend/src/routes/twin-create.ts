@@ -8,6 +8,7 @@
 //   POST /api/twins/:id/activate       ask for activation approval (policy AP01); the Twin changes only when it is granted
 //   GET  /api/twins/lookup?crmRef=     is this CRM record already in the Twin?
 import type { FastifyInstance } from "fastify";
+import { principalOf } from "../auth/request.js";
 import { AccessDenied, type Principal } from "../auth/principal.js";
 import { q } from "../db/client.js";
 import { activateDraft, attachDocuments, createDraft, DuplicateInvestor, getDraft, Invalid, listDrafts, reviewDraft, updateDraft } from "../twins/create.js";
@@ -76,4 +77,8 @@ export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req
     const p = await principalOf(req);
     return guard(reply, () => activateDraft(p, (req.params as any).id), 202);
   });
+}
+
+export async function register(app: FastifyInstance) {
+  registerTwinCreateRoutes(app, principalOf);
 }

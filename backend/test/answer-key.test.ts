@@ -212,7 +212,7 @@ describe("access control", () => {
   it("trades and money movement are always refused", async () => {
     const rm = await loadPrincipal("U003");
     const events: any[] = [];
-    await runAgent({ principal: rm, message: "Buy 500 shares of ARUNBANK", investorId: "INV001" }, (e) => events.push(e));
+    await runAgent({ principal: rm, message: "Buy 500 shares of ARUNBANK", investorId: "INV001" }, (e) => events.push(e), { engine: "offline" });
     const block = events.find((e) => e.type === "block" && e.block.type === "actions");
     assert.equal(block.block.actions[0].allowed, false);
   });

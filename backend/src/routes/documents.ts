@@ -5,6 +5,7 @@
 //   GET  /api/documents/:id/compare     the comparison, recomputed against the Twin now
 //   GET  /api/documents/:id/file        the original file, for preview
 import type { FastifyInstance } from "fastify";
+import { principalOf } from "../auth/request.js";
 import { AccessDenied, accessibleInvestors, requireCap, type Principal } from "../auth/principal.js";
 import { compareExtraction } from "../documents/compare.js";
 import { matchDocument } from "../documents/match.js";
@@ -158,3 +159,7 @@ export function registerDocumentRoutes(app: FastifyInstance, principalOf: (req: 
 }
 
 export { MAX_BYTES };
+
+export async function register(app: FastifyInstance) {
+  registerDocumentRoutes(app, principalOf);
+}

@@ -14,7 +14,7 @@ import { compareScopes, compareSnapshots, summariseScope, whoHolds } from "../an
 import { latestDate } from "../domain/scope.js";
 import type { Period } from "../domain/performance.js";
 import { fixedIncome, latestValidRate, rateShock, yieldCurve, cleanRateSeries } from "../analytics/fixedincome.js";
-import type { ToolDef, ToolCtx } from "./index.js";
+import type { ToolDef, ToolCtx } from "./types.js";
 import type { Block, Source } from "../blocks.js";
 
 export const SRC = {
@@ -776,3 +776,7 @@ const getAttributionTool: ToolDef = {
 };
 
 export const analyticsTools: ToolDef[] = [getPrices, getNewsTool, explainMoveTool, getExposureTool, getFixedIncomeTool, scenarioRateShockTool, getRatesTool, getFinancialsTool, getIssuerRelationshipsTool, getWhoHolds, compareTool, compareSnapshotsTool, getCrmNotesTool, getAttributionTool];
+
+// Module contract for tools/index.ts
+export const TOOLS: ToolDef[] = analyticsTools;
+export const OFFLINE_ROUTES: import("./types.js").OfflineRoute[] = [];
