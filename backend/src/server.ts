@@ -9,6 +9,7 @@ import { migrateTwinDrafts } from "./twins/create.js";
 import { config } from "./config.js";
 import { AccessDenied } from "./auth/principal.js";
 import { migrate } from "./db/migrate.js";
+import { closeDb } from "./db/client.js";
 import * as core from "./routes/core.js";
 import * as workbench from "./routes/workbench.js";
 import * as twin from "./routes/twin.js";
@@ -21,6 +22,7 @@ import * as documents from "./routes/documents.js";
 import * as twinCreate from "./routes/twin-create.js";
 import * as reports from "./routes/reports.js";
 import * as analytics from "./routes/analytics.js";
+import * as clientTwins from "./routes/client-twins.js";
 
 const app = Fastify({ logger: { level: "info" } });
 await app.register(cors, { origin: true });
@@ -38,8 +40,24 @@ await migrateDocuments();
 await migrateWriteLayer();
 await migrateTwinDrafts();
 
-for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics]) {
+for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins]) {
   await m.register(app);
 }
 
 await app.listen({ port: config.port, host: "0.0.0.0" });
+
+// Embedded Postgres cannot recover from a hard kill, so a normal stop closes the server and the database cleanly.
+// (A force-kill, e.g. `taskkill /F`, skips this and can corrupt .pgdata.)
+let stopping = false;
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, async () => {
+    if (stopping) return;
+    stopping = true;
+    try {
+      await app.close();
+      await closeDb();
+    } finally {
+      process.exit(0);
+    }
+  });
+}

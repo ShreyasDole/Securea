@@ -570,12 +570,17 @@ export async function allFindings(): Promise<Finding[]> {
   });
 }
 
+/** Pure filter over an already computed finding list (lets the monitor compute allFindings() once for every portfolio). */
+export function filterScoped(all: Finding[], accountIds: string[], investorIds: string[], symbols: string[]): Finding[] {
+  const idTokens = [...accountIds, ...investorIds];
+  const instrumentLevel = new Set(["MISSING_PRICE", "MISSING_VALUE"]);
+  return all.filter((x) =>
+    instrumentLevel.has(x.category) ? symbols.some((t) => x.key.includes(t)) || idTokens.some((t) => x.key.includes(t)) : idTokens.some((t) => x.key.includes(t)),
+  );
+}
+
 /** Findings visible for a set of accounts and investors. Instrument-level issues apply wherever the instrument is held. */
 export async function scopedFindings(accountIds: string[], investorIds: string[]): Promise<Finding[]> {
   const symbols = (await q<{ symbol: string }>("SELECT DISTINCT symbol FROM v_holdings WHERE account_id = ANY($1::text[])", [accountIds])).map((r) => r.symbol);
-  const idTokens = [...accountIds, ...investorIds];
-  const instrumentLevel = new Set(["MISSING_PRICE", "MISSING_VALUE"]);
-  return (await allFindings()).filter((x) =>
-    instrumentLevel.has(x.category) ? symbols.some((t) => x.key.includes(t)) || idTokens.some((t) => x.key.includes(t)) : idTokens.some((t) => x.key.includes(t)),
-  );
+  return filterScoped(await allFindings(), accountIds, investorIds, symbols);
 }

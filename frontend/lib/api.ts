@@ -35,6 +35,24 @@ export async function api<T>(path: string, userId: string): Promise<T> {
   return body as T;
 }
 
+/** Downloads a file the API protects with the user header (a plain link cannot send it) and hands it to the browser. */
+export async function downloadFile(path: string, userId: string, fallbackName: string): Promise<void> {
+  const res = await fetch(`${API_URL}${path}`, { headers: { "x-user-id": userId }, cache: "no-store" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Download failed (${res.status})`);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /** Streams a chat turn as server-sent events. Resolves when the stream ends. */
 export async function streamChat(
   args: { userId: string; message: string; investorId?: string; documentIds?: string[]; history?: { role: "user" | "assistant"; text: string }[] },

@@ -4,12 +4,13 @@ import { useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { Network, PlugZap, History } from "lucide-react";
+import { Network, PlugZap, History, Radar } from "lucide-react";
 import Dots from "@/components/ui/Dots";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { href: "/workbench/twin", label: "My Financial Twin", icon: Network },
+  { href: "/workbench/twins", label: "Financial Twins", icon: Radar },
+  { href: "/workbench/twin", label: "Twin Records", icon: Network },
   { href: "/workbench/connections", label: "Data & Connections", icon: PlugZap },
   { href: "/workbench/activity", label: "Activity & History", icon: History },
 ];

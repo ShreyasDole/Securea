@@ -45,8 +45,44 @@ export default function Markdown({ text, className }: { text: string; className?
     list = null;
   };
 
-  for (const raw of lines) {
+  // A GitHub-style table: a header row, a |---|---| separator row, then body rows. Cells are rendered as text.
+  const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const isRow = (l: string) => /^\s*\|.*\|\s*$/.test(l);
+  const isSep = (l: string) => isRow(l) && cells(l).every((c) => /^:?-{2,}:?$/.test(c));
+  const flushTable = (rows: string[]) => {
+    const head = cells(rows[0]);
+    const align = cells(rows[1]).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "text-center" : "text-right") : "text-left"));
+    nodes.push(
+      <div key={k++} className="overflow-x-auto">
+        <table className="w-full min-w-[320px] text-left text-[12.5px]">
+          <thead className="text-[10.5px] uppercase tracking-wider text-ink-3">
+            <tr>{head.map((c, i) => <th key={i} className={cn("pb-1.5 font-medium", align[i], i > 0 && "pl-3")}>{inline(c)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.slice(2).map((r, ri) => (
+              <tr key={ri} className="border-t border-line">
+                {cells(r).map((c, ci) => <td key={ci} className={cn("py-1.5 text-ink-2", align[ci], ci === 0 && "font-medium text-ink", ci > 0 && "pl-3")}>{inline(c)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>,
+    );
+  };
+
+  for (let li = 0; li < lines.length; li++) {
+    const raw = lines[li];
     const line = raw.trimEnd();
+    if (isRow(line) && li + 1 < lines.length && isSep(lines[li + 1].trimEnd())) {
+      flushPara();
+      flushList();
+      const rows = [line, lines[li + 1].trimEnd()];
+      let j = li + 2;
+      while (j < lines.length && isRow(lines[j].trimEnd())) rows.push(lines[j++].trimEnd());
+      flushTable(rows);
+      li = j - 1;
+      continue;
+    }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
     const ul = line.match(/^(\s*)[-*•]\s+(.*)$/);
     const ol = line.match(/^(\s*)\d+[.)]\s+(.*)$/);

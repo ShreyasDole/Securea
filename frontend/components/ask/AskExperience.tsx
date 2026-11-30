@@ -162,6 +162,17 @@ export default function AskExperience() {
     inputRef.current?.focus();
   };
 
+  // /?ask=... (from the portfolio brief's decision buttons) sends that prompt once the user is loaded, then clears the URL.
+  const askedRef = useRef(false);
+  useEffect(() => {
+    if (askedRef.current || !me) return;
+    const ask = new URLSearchParams(window.location.search).get("ask");
+    if (!ask) return;
+    askedRef.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    setTimeout(() => send(ask), 80);
+  }, [me, send]);
+
   const newConversation = () => {
     abortRef.current?.abort();
     setMsgs([]);

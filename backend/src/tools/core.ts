@@ -51,6 +51,10 @@ export async function scopeFrom(args: any, ctx: ToolCtx) {
 
 const arr = (a: string[]) => a.join(", ");
 
+/** The /api/export query that returns a tool's table in full for the scope it was run on. */
+const exportQuery = (tool: string, s: { kind: string; id?: string }, extra: Record<string, string> = {}) =>
+  new URLSearchParams({ tool, format: "csv", scope_kind: s.kind, ...(s.id ? { scope_id: s.id } : {}), ...extra }).toString();
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 const searchEntities: ToolDef = {
@@ -184,13 +188,14 @@ const getHoldingsTool: ToolDef = {
     requireCap(ctx.principal, "VIEW_PORTFOLIO_DATA");
     const s = await scopeFrom(args, ctx);
     const rows = await getHoldings(s.accountIds, args.as_of);
-    const lim = Math.min(Number(args.limit ?? 25), 60);
+    const lim = Math.min(Number(args.limit ?? 25), 500);
     return {
       data: { scope: s.label, count: rows.length, rows: rows.slice(0, lim).map((r) => ({ account: r.account_id, symbol: r.symbol, name: r.instrument_name, qty: r.quantity, price: r.price, priceDate: r.price_date, value: r.total_value, weightPctNav: r.weight_pct, gain: r.market_value - r.cost_value })) },
       blocks: [
         {
           type: "holdings",
           title: `Holdings · ${s.label}`,
+          export: exportQuery("get_holdings", s, args.as_of ? { as_of: args.as_of } : {}),
           rows: rows.slice(0, 10).map((r) => ({ name: r.instrument_name, cls: r.account_id, value: inr(r.total_value), weight: r.weight_pct, pnl: Math.round(((r.market_value - r.cost_value) / r.cost_value) * 1000) / 10 })),
         },
       ],
@@ -271,6 +276,7 @@ const checkMandateTool: ToolDef = {
         {
           type: "mandate",
           title: `Mandate check · ${s.label}`,
+          export: exportQuery("check_mandate", s),
           rules: show.map((r) => ({ account: r.accountId, rule: `${r.ruleType.replace(/_/g, " ").toLowerCase()}${r.scope && r.scope !== "*" ? ` (${r.scope})` : ""}`, limit: r.limit == null ? "—" : `${r.operator} ${r.limit}%`, actual: r.actual == null ? "—" : `${r.actual}%`, status: r.status, severity: r.severity, detail: r.detail })),
         },
       ],
@@ -356,7 +362,7 @@ const getTransactions: ToolDef = {
        WHERE account_id = ANY($1::text[]) AND trade_date BETWEEN $2 AND $3
          AND ($4::text[] IS NULL OR txn_type = ANY($4::text[])) AND ($5::text IS NULL OR symbol = $5)
        ORDER BY trade_date DESC, txn_id DESC LIMIT $6`,
-      [s.accountIds, from, to, types, args.symbol ?? null, Math.min(Number(args.limit ?? 20), 50)],
+      [s.accountIds, from, to, types, args.symbol ?? null, Math.min(Number(args.limit ?? 20), 500)],
     );
     const totals = await q<any>(
       `SELECT txn_type, COUNT(*) AS n, SUM(net_amount) AS total FROM transactions

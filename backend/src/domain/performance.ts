@@ -65,7 +65,8 @@ async function benchmarkLevel(benchmarkId: string, onOrBefore: string): Promise<
   return r?.index_level ?? null;
 }
 
-export async function performance(accountIds: string[], period: Period, benchmarkId?: string | null): Promise<PerformanceResult> {
+/** `attribution: false` skips the per-security P&L query when only returns are needed (it is the slow part). */
+export async function performance(accountIds: string[], period: Period, benchmarkId?: string | null, opts: { attribution?: boolean } = {}): Promise<PerformanceResult> {
   const me = await monthEnds();
   const navs = await q<{ as_of_date: string; nav: number }>(
     "SELECT as_of_date, SUM(nav) AS nav FROM v_nav WHERE account_id = ANY($1::text[]) GROUP BY 1 ORDER BY 1",
@@ -120,7 +121,7 @@ export async function performance(accountIds: string[], period: Period, benchmar
     bmReturn = a && z ? (z / a - 1) * 100 : null;
   }
 
-  const attribution = await attributionFor(accountIds, startDate, to, navAt.get(startDate) || (navAt.get(to) ?? 1));
+  const attribution = opts.attribution === false ? [] : await attributionFor(accountIds, startDate, to, navAt.get(startDate) || (navAt.get(to) ?? 1));
   const returnPct = (growth - 1) * 100;
   return {
     method: "Time-weighted return, monthly Modified Dietz linked; NAV = holdings + PMS trade-date cash",
