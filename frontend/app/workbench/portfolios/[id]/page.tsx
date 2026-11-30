@@ -2,15 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Briefcase, Coins, Layers, ShieldAlert, TrendingDown, TrendingUp, Users } from "lucide-react";
-import { Button } from "@/components/workbench/Parts";
+import Recommendations from "@/components/workbench/Recommendations";
 import { Avatar, Card, CardTitle, Chip, Donut, Meter, Tabs, Tile, type Slice } from "@/components/workbench/ui";
-import { send } from "@/lib/api-write";
 import { STAGE_TONE, type DecisionRow } from "@/lib/decisions";
 import { pct, pp } from "@/lib/clients";
 import { crore, useApi } from "@/lib/use-api";
-import { useUser } from "@/lib/user-context";
 import { cn } from "@/lib/utils";
 
 interface PortfolioDetail {
@@ -31,54 +29,23 @@ const PERIOD_LABEL: Record<string, string> = { "1M": "1 month", "3M": "3 months"
 const RANK = { BREACH: 0, NEAR: 1, PASS: 2 } as const;
 const words = (s: string) => s.replace(/_/g, " ").toLowerCase();
 
-function Proposals({ portfolioId, breaches }: { portfolioId: string; breaches: number }) {
-  const { me, userId } = useUser();
-  const router = useRouter();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+function Proposals({ portfolioId }: { portfolioId: string }) {
   const live = useApi<DecisionRow[]>("/api/decisions?scope=open");
   const here = (live.data ?? []).filter((d) => d.portfolioId === portfolioId);
-  const canPrepare = !!me?.capabilities.includes("PREPARE_PROPOSAL");
-  if (!here.length && !(canPrepare && breaches > 0)) return null;
-
-  async function start(type: "REBALANCE" | "EXCEPTION_REQUEST") {
-    setBusy(type);
-    setErr(null);
-    try {
-      const d = await send<{ id: string }>("POST", "/api/decisions", userId, { type, portfolioId });
-      router.push(`/workbench/decisions/${d.id}`);
-    } catch (e: any) {
-      setErr(e.message);
-      setBusy(null);
-    }
-  }
+  if (!here.length) return null;
   return (
-    <Card className="border-brand-100 bg-gradient-to-br from-brand-50/60 to-white" pad="p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[13.5px] font-semibold text-ink">{canPrepare && breaches > 0 ? `${breaches} mandate breach${breaches > 1 ? "es" : ""} to resolve` : "Decisions on this portfolio"}</p>
-          <p className="text-[12px] text-ink-3">{canPrepare && breaches > 0 ? "Trim to cure it, or ask for a documented exception. Compliance reviews; the CIO signs off when it is large." : "In flight now."}</p>
-        </div>
-        {canPrepare && breaches > 0 && (
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => start("REBALANCE")} disabled={!!busy}>{busy === "REBALANCE" ? "Preparing…" : "Draft a rebalance"}</Button>
-            <Button variant="ghost" onClick={() => start("EXCEPTION_REQUEST")} disabled={!!busy}>{busy === "EXCEPTION_REQUEST" ? "Preparing…" : "Request an exception"}</Button>
-          </div>
-        )}
-      </div>
-      {here.length > 0 && (
-        <ul className="mt-3 divide-y divide-line/60 border-t border-line/60">
-          {here.map((d) => (
-            <li key={d.id}>
-              <Link href={`/workbench/decisions/${d.id}`} className="focus-ring group flex items-center justify-between gap-3 rounded-lg py-2">
-                <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">{d.title} <span className="font-normal text-ink-4">· {d.id}</span></span>
-                <Chip tone={STAGE_TONE[d.stage]}>{d.stageLabel}</Chip>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {err && <p className="mt-2 text-[12px] text-rose-600" role="alert">{err}</p>}
+    <Card pad="p-4">
+      <CardTitle>Decisions in flight</CardTitle>
+      <ul className="divide-y divide-line/60">
+        {here.map((d) => (
+          <li key={d.id}>
+            <Link href={`/workbench/decisions/${d.id}`} className="focus-ring group flex items-center justify-between gap-3 rounded-lg py-2">
+              <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">{d.title} <span className="font-normal text-ink-4">· {d.id}</span></span>
+              <Chip tone={STAGE_TONE[d.stage]}>{d.stageLabel}</Chip>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -117,7 +84,8 @@ export default function PortfolioPage() {
         </div>
       </Card>
 
-      <Proposals portfolioId={d.portfolioId} breaches={breaches} />
+      <Recommendations path={`/api/portfolios/${d.portfolioId}/recommendations`} onOpenTab={(t) => ALL_TABS.includes(t as Tab) && setTab(t as Tab)} />
+      <Proposals portfolioId={d.portfolioId} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Assets under management" value={crore(d.aum)} sub={`as of ${d.asOf}`} tone="blue" icon={Coins} />

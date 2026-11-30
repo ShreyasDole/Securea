@@ -4,6 +4,7 @@
 //   GET  /api/documents/:id             metadata, extraction summary and the stored comparison
 //   GET  /api/documents/:id/compare     the comparison, recomputed against the Twin now
 //   GET  /api/documents/:id/file        the original file, for preview
+import { intParam } from "./validate.js";
 import type { FastifyInstance } from "fastify";
 import { principalOf } from "../auth/request.js";
 import { AccessDenied, accessibleInvestors, requireCap, type Principal } from "../auth/principal.js";
@@ -78,7 +79,7 @@ export function registerDocumentRoutes(app: FastifyInstance, principalOf: (req: 
     const p = await principalOf(req);
     if (!p.pii) throw new AccessDenied(`The ${p.roleName} role cannot open documents: they contain investor personal data.`);
     const qs = req.query as Record<string, string | undefined>;
-    const found = await listDocuments({ investorId: qs.investor_id, accountId: qs.account_id, type: qs.type as DocType | undefined, status: qs.status as any, text: qs.text, limit: Number(qs.limit ?? 50) });
+    const found = await listDocuments({ investorId: qs.investor_id, accountId: qs.account_id, type: qs.type as DocType | undefined, status: qs.status as any, text: qs.text, limit: intParam(qs.limit, "limit", { def: 50, min: 1, max: 500 }) });
     const out: StoredDoc[] = [];
     for (const d of found) if (await canSeeDocument(p, d)) out.push(d);
     return out.map(summary);

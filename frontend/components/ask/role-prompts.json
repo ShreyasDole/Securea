@@ -1,0 +1,66 @@
+{
+  "_note": "Starter prompts on the empty Ask screen, by role. backend/test/ask-suggestions.test.ts runs every one as a user of that role and fails if it errors, so only add prompts that work. 'Upload a statement' opens the file picker and is not sent as text.",
+  "ROLE_PM": {
+    "lead": "Ask about your portfolios, check a mandate, or ask what to do next.",
+    "items": [
+      { "label": "How many hard mandate breaches are there, and where?", "icon": "ShieldCheck", "tint": "green" },
+      { "label": "What should we do about the breaches in my portfolios?", "icon": "Lightbulb", "tint": "orange" },
+      { "label": "How have my portfolios performed over the last year?", "icon": "ScanSearch", "tint": "violet" },
+      { "label": "Prepare a portfolio review report", "icon": "FileText", "tint": "blue" }
+    ]
+  },
+  "ROLE_RM": {
+    "lead": "Ask about your clients by name, upload a statement, or ask what needs attention.",
+    "items": [
+      { "label": "How much do my clients have with us in total?", "icon": "BarChart3", "tint": "blue" },
+      { "label": "Which of my clients are outside their mandate?", "icon": "ShieldCheck", "tint": "green" },
+      { "label": "How have my clients performed this year?", "icon": "ScanSearch", "tint": "violet" },
+      { "label": "Upload a statement", "icon": "Upload", "tint": "orange" }
+    ]
+  },
+  "ROLE_ANALYST": {
+    "lead": "Ask about holdings, performance or the mandate across the strategies.",
+    "items": [
+      { "label": "Top five holdings across all portfolios?", "icon": "ListChecks", "tint": "blue" },
+      { "label": "How have the strategies performed over the last year?", "icon": "ScanSearch", "tint": "violet" },
+      { "label": "How many hard mandate breaches are there, and where?", "icon": "ShieldCheck", "tint": "green" },
+      { "label": "What is the total AUM across all strategies?", "icon": "BarChart3", "tint": "blue" }
+    ]
+  },
+  "ROLE_COMPLIANCE": {
+    "lead": "Ask about breaches, approvals waiting on you, or data quality.",
+    "items": [
+      { "label": "How many hard mandate breaches are there, and where?", "icon": "ShieldCheck", "tint": "green" },
+      { "label": "Which approval requests have breached their SLA?", "icon": "Scale", "tint": "violet" },
+      { "label": "Show me the open data quality findings", "icon": "Database", "tint": "blue" },
+      { "label": "What needs attention across the portfolios?", "icon": "Lightbulb", "tint": "orange" }
+    ]
+  },
+  "ROLE_CIO": {
+    "lead": "Ask about the firm: AUM, performance, breaches, what needs attention.",
+    "items": [
+      { "label": "What is the total AUM across all strategies?", "icon": "BarChart3", "tint": "blue" },
+      { "label": "How many hard mandate breaches are there, and where?", "icon": "ShieldCheck", "tint": "green" },
+      { "label": "How have the strategies performed over the last year?", "icon": "ScanSearch", "tint": "violet" },
+      { "label": "What needs attention across the portfolios?", "icon": "Lightbulb", "tint": "orange" }
+    ]
+  },
+  "ROLE_OPS": {
+    "lead": "Ask about reconciliation, data quality or approvals, or upload a statement.",
+    "items": [
+      { "label": "What reconciliation breaks are open right now?", "icon": "ListChecks", "tint": "blue" },
+      { "label": "Show me the open data quality findings", "icon": "Database", "tint": "violet" },
+      { "label": "What approvals are waiting on operations?", "icon": "Scale", "tint": "green" },
+      { "label": "Upload a statement", "icon": "Upload", "tint": "orange" }
+    ]
+  },
+  "FALLBACK": {
+    "lead": "Ask about a client or a portfolio, upload a statement, or check a mandate.",
+    "items": [
+      { "label": "What is the total AUM across all strategies?", "icon": "BarChart3", "tint": "blue" },
+      { "label": "How many hard mandate breaches are there, and where?", "icon": "ShieldCheck", "tint": "green" },
+      { "label": "How have the strategies performed over the last year?", "icon": "ScanSearch", "tint": "violet" },
+      { "label": "Upload a statement", "icon": "Upload", "tint": "orange" }
+    ]
+  }
+}

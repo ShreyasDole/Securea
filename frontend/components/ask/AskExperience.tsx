@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  AlertTriangle, ArrowUp, Check, ChevronDown, Clock, Copy, FileText, Maximize2, Mic, Minimize2, Paperclip, Plus, SquarePen, ThumbsDown, ThumbsUp, X,
-  BarChart3, ScanSearch, ShieldCheck, Upload, WifiOff,
+  AlertTriangle, ArrowUp, Check, Clock, Copy, FileText, Maximize2, Mic, Minimize2, Paperclip, Plus, SquarePen, ThumbsDown, ThumbsUp, X,
+  WifiOff,
 } from "lucide-react";
 import Orb from "@/components/ui/Orb";
 import Dots from "@/components/ui/Dots";
@@ -12,6 +12,7 @@ import BlockView from "./Blocks";
 import Markdown from "./Markdown";
 import VoiceOverlay from "./VoiceOverlay";
 import HistoryDrawer from "./HistoryDrawer";
+import { suggestionsFor } from "./suggestions";
 import { uploadDocument } from "@/lib/api-write";
 import { API_URL, streamChat, type AgentEvent } from "@/lib/api";
 import { useUser } from "@/lib/user-context";
@@ -32,13 +33,6 @@ interface Msg {
   error?: string;
 }
 
-const CHIPS = [
-  { label: "Analyse my portfolio", icon: BarChart3, tint: "from-sky-400 to-brand-500" },
-  { label: "How has it performed over the last year?", icon: ScanSearch, tint: "from-violet-400 to-violet-600" },
-  { label: "Check it against the mandate", icon: ShieldCheck, tint: "from-emerald-400 to-emerald-600" },
-  { label: "Upload a statement", icon: Upload, tint: "from-orange-400 to-orange-600" },
-];
-
 /** A file the user picked: uploaded as soon as it is chosen, so the message can carry the stored document's id. */
 interface Attachment {
   key: string;
@@ -49,18 +43,15 @@ interface Attachment {
   note?: string;
 }
 
-const initials = (n: string) => n.split(" ").map((x) => x[0]).slice(0, 2).join("");
 
 export default function AskExperience() {
   const { userId, me, error } = useUser();
-  const [investorId, setInvestorId] = useState<string | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [voice, setVoice] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [wide, setWide] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -71,14 +62,11 @@ export default function AskExperience() {
   useEffect(() => {
     abortRef.current?.abort();
     setMsgs([]);
-    setInvestorId(null);
   }, [userId]);
 
-  useEffect(() => {
-    if (me && !investorId) setInvestorId(me.investors[0]?.investor_id ?? null);
-  }, [me, investorId]);
-
-  const investor = me?.investors.find((i) => i.investor_id === investorId) ?? null;
+  // No client is "selected": it is a normal conversation. The assistant works from what this user can see, or from whoever the question names.
+  const suggest = suggestionsFor(me?.role);
+  const mayAsk = !me || me.capabilities.includes("ASK_SECUREA");
   const started = msgs.length > 0;
   const busy = msgs.some((m) => m.role === "assistant" && m.status === "streaming");
 
@@ -142,14 +130,14 @@ export default function AskExperience() {
         });
       };
       try {
-        await streamChat({ userId, message: query, investorId: investorId ?? undefined, documentIds: sent.map((a) => a.docId!).filter(Boolean), history }, onEvent, ctl.signal);
+        await streamChat({ userId, message: query, documentIds: sent.map((a) => a.docId!).filter(Boolean), history }, onEvent, ctl.signal);
         patch(id, (m) => (m.status === "streaming" ? { ...m, status: "done" } : m));
       } catch (e: any) {
         if (e.name === "AbortError") return;
         patch(id, (m) => ({ ...m, status: "error", error: e.message || "Could not reach the SECUREA backend." }));
       }
     },
-    [input, ready, uploading, busy, msgs, userId, investorId, patch],
+    [input, ready, uploading, busy, msgs, userId, patch],
   );
 
   const chooseChip = (label: string) => {
@@ -179,15 +167,6 @@ export default function AskExperience() {
     setInput("");
     setPicked(null);
     setAttachments([]);
-  };
-
-  const switchInvestor = (id: string) => {
-    setPickerOpen(false);
-    if (id === investorId) return;
-    setInvestorId(id);
-    const next = me?.investors.find((i) => i.investor_id === id);
-    if (started && next)
-      setMsgs((m) => [...m, { id: uid(), role: "note", text: `Context switched to ${next.investor_name}`, steps: [], blocks: [], sources: [], followUps: [], status: "done" }]);
   };
 
   const last = [...msgs].reverse().find((m) => m.role === "assistant");
@@ -232,50 +211,6 @@ export default function AskExperience() {
         <div className="flex items-center justify-between gap-3 px-5 pb-1 pt-4">
           <h1 className="text-[15px] font-semibold tracking-tight text-ink">{started ? "Ask SECUREA" : "SECUREA"}</h1>
           <div className="flex items-center gap-1.5">
-            {me && me.investors.length > 0 && (
-              <div className="relative">
-                <button
-                  onClick={() => setPickerOpen((v) => !v)}
-                  aria-haspopup="listbox"
-                  aria-expanded={pickerOpen}
-                  className="focus-ring flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-2 hover:bg-brand-50"
-                >
-                  <span className="grid h-5 w-5 place-items-center rounded-full bg-brand-100 text-[10px] font-semibold text-brand-700">
-                    {investor ? initials(investor.investor_name) : "—"}
-                  </span>
-                  <span className="max-w-[160px] truncate">{investor?.investor_name ?? "Select investor"}</span>
-                  <ChevronDown size={13} />
-                </button>
-                <AnimatePresence>
-                  {pickerOpen && (
-                    <motion.ul
-                      role="listbox"
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className="scroll-thin absolute right-0 z-20 mt-2 max-h-72 w-64 overflow-y-auto rounded-2xl border border-line bg-white p-1.5 shadow-float"
-                    >
-                      {me.investors.map((i) => (
-                        <li key={i.investor_id}>
-                          <button
-                            role="option"
-                            aria-selected={i.investor_id === investorId}
-                            onClick={() => switchInvestor(i.investor_id)}
-                            className="focus-ring flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-brand-50"
-                          >
-                            <span className="flex-1">
-                              <span className="block text-[12.5px] font-medium text-ink">{i.investor_name}</span>
-                              <span className="block text-[11px] text-ink-3">{i.investor_id} · {i.investor_classification}</span>
-                            </span>
-                            {i.investor_id === investorId && <Check size={15} className="text-brand-600" />}
-                          </button>
-                        </li>
-                      ))}
-                    </motion.ul>
-                  )}
-                </AnimatePresence>
-              </div>
-            )}
             <IconBtn label="Conversation history" onClick={() => setHistoryOpen(true)}><Clock size={17} /></IconBtn>
             {started && <IconBtn label="New conversation" onClick={newConversation}><SquarePen size={17} /></IconBtn>}
             {started && (
@@ -297,11 +232,11 @@ export default function AskExperience() {
               </div>
             ) : (
               <p className="-mt-3 text-center text-[13.5px] text-ink-3">
-                {investor ? <>Ask about <span className="text-ink-2">{investor.investor_name}</span>, upload a statement, or check a mandate.</> : me ? "No investors are assigned to your role. Ask about a strategy or the firm instead." : "Connecting…"}
+                {mayAsk ? suggest.lead : "Ask SECUREA is not available for your role. Your work is in the Workbench."}
               </p>
             )}
-            <div className="mt-4 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Suggested prompts">
-              {CHIPS.map(({ label, icon: Icon, tint }) => (
+            {mayAsk && <div className="mt-4 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Suggested prompts">
+              {suggest.items.map(({ label, icon: Icon, tint }) => (
                 <button
                   key={label}
                   onClick={() => chooseChip(label)}
@@ -316,7 +251,7 @@ export default function AskExperience() {
                   {label}
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
         ) : (
           <div className="scroll-thin flex-1 overflow-y-auto px-6 pb-4" aria-live="polite">

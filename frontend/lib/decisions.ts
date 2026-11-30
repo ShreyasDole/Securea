@@ -4,7 +4,7 @@ export type Stage = "DRAFT" | "COMPLIANCE_REVIEW" | "CIO_APPROVAL" | "CLIENT_CON
 export interface DecisionRow {
   id: string; type: "REBALANCE" | "EXCEPTION_REQUEST"; title: string; portfolioId: string; portfolioName: string; stage: Stage; stageLabel: string; open: boolean;
   createdBy: string; createdByName: string; createdAt: string; updatedAt: string; notionalInr: number; needsCio: boolean; clients: number; consented: number;
-  outcome: string | null; waitingOn: string | null; yourMove: boolean; blocked: string | null;
+  outcome: string | null; recommendationId: string | null; waitingOn: string | null; yourMove: boolean; blocked: string | null;
 }
 
 export interface Trade { id: string; accountId: string; investorId: string; investorName: string; symbol: string; isin: string; side: "SELL"; qty: number; price: number; value: number; ruleId: string; limit: number | null; fromPct: number; toPct: number }
@@ -17,7 +17,7 @@ export interface DecisionDetail {
   createdBy: string; createdByName: string; createdAt: string; updatedAt: string; rationale: string; trades: Trade[]; exceptionDays: number | null;
   breaches: { ruleId: string; accountId: string; ruleType: string; offender: string | null; actual: number | null; limit: number | null; severity: string }[];
   investorIds: string[]; accountIds: string[]; consents: Record<string, { by: string; byName: string; at: string; mode: string; note: string | null }>;
-  notionalInr: number; aumInr: number; needsCio: boolean; cioReasons: string[]; checks: Check[]; outcome: string | null;
+  notionalInr: number; aumInr: number; needsCio: boolean; cioReasons: string[]; checks: Check[]; outcome: string | null; recommendationId: string | null;
   waitingOn: string | null; plan: { stage: Stage; label: string; role: string }[]; actions: ActionOption[]; events: DecisionEvent[]; isMaker: boolean;
 }
 

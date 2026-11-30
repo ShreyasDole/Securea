@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Activity, ArrowLeft, ArrowRight, Gauge, Globe2, Lock, Minus, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import RecordsTabs from "@/components/workbench/RecordsTabs";
+import Recommendations from "@/components/workbench/Recommendations";
 import { Avatar, Card, CardTitle, Chip, Clamp, Donut, Empty, HealthRing, Meter, Tabs, Tile } from "@/components/workbench/ui";
 import { API_URL } from "@/lib/api";
 import { crore, useApi } from "@/lib/use-api";
@@ -184,6 +185,8 @@ export default function ClientPage() {
         </div>
         {data.note && <p className="mt-3 flex items-start gap-2 rounded-xl bg-canvas px-4 py-2 text-[12px] text-ink-3"><Lock size={13} className="mt-0.5 shrink-0" />{data.note}</p>}
       </Card>
+
+      <Recommendations path={`/api/clients/${id}/recommendations`} onOpenTab={(t) => (TABS as readonly string[]).includes(t) && setTab(t as Tab)} />
 
       {/* Key numbers */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

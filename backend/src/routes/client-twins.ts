@@ -7,6 +7,7 @@
 // A caller who can see every PMS account of the person gets the monitored twin (stored snapshots and events). A caller who
 // sees only some of them (for example a PM with one strategy) gets a live view over just those accounts, with no stored history.
 import type { FastifyInstance } from "fastify";
+import { intParam } from "./validate.js";
 import { AccessDenied, accessibleAccounts, accessibleInvestors, can, requireCap, type Principal } from "../auth/principal.js";
 import { principalOf } from "../auth/request.js";
 import { allFindings, type Finding } from "../domain/quality.js";
@@ -117,15 +118,19 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/clients/:id/events", async (req, reply) => {
     const p = await principalOf(req);
+    requireCap(p, "VIEW_PORTFOLIO_DATA");
+    requireCap(p, "VIEW_INVESTOR_PII");
     const id = String((req.params as any).id).toUpperCase();
     const a = await access(p, id);
     if (!a) return reply.code(404).send({ error: `No monitored twin for ${id}.` });
     if (!a.full) return [];
-    return listEvents(id, Math.min(Number((req.query as any)?.limit ?? 50) || 50, 200));
+    return listEvents(id, intParam((req.query as any)?.limit, "limit", { def: 50, min: 1, max: 200 }));
   });
 
   app.post("/api/clients/:id/refresh", async (req, reply) => {
     const p = await principalOf(req);
+    requireCap(p, "VIEW_PORTFOLIO_DATA");
+    requireCap(p, "VIEW_INVESTOR_PII");
     const id = String((req.params as any).id).toUpperCase();
     const a = await access(p, id);
     if (!a) return reply.code(404).send({ error: `No monitored twin for ${id}.` });

@@ -3,7 +3,7 @@
 // names, no NAV, no account ids). Every item carries the source pages Google returned; nothing is stored without them.
 import { config } from "../config.js";
 import { geminiClient } from "../llm/gemini.js";
-import { recordLlmUsage, tokensFrom } from "../llm/budget.js";
+import { llmAllowed, recordLlmUsage, tokensFrom } from "../llm/budget.js";
 import { q } from "../db/client.js";
 import { saveIntel, setRefreshStatus, refreshStatus } from "./store.js";
 import type { MarketIntelItem } from "./types.js";
@@ -137,6 +137,8 @@ Never invent news. If nothing relevant is found return [].`;
     let res: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
     let sources: { title: string; url: string }[] = [];
     for (let attempt = 0; attempt < 2 && !sources.length; attempt++) {
+      // geminiClient() checked the budget before the first call; the retry is a second paid call, so check again before every one.
+      if (attempt > 0 && !(await llmAllowed())) break;
       res = await ai.models.generateContent({
         model: config.geminiModel,
         contents: [{ role: "user", parts: [{ text: attempt ? `You did not use Google Search. You MUST run Google Search now and base every item on the results.

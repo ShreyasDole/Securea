@@ -7,7 +7,7 @@ import { migrateDocuments } from "./documents/store.js";
 import { migrateWriteLayer } from "./documents/write-layer.js";
 import { migrateTwinDrafts } from "./twins/create.js";
 import { config } from "./config.js";
-import { AccessDenied } from "./auth/principal.js";
+import { httpErrorHandler } from "./http-errors.js";
 import { migrate } from "./db/migrate.js";
 import { closeDb } from "./db/client.js";
 import * as core from "./routes/core.js";
@@ -25,24 +25,21 @@ import * as analytics from "./routes/analytics.js";
 import * as clientTwins from "./routes/client-twins.js";
 import * as desk from "./routes/desk.js";
 import * as decisions from "./routes/decisions.js";
+import * as recommendations from "./routes/recommendations.js";
+import * as reportSharing from "./routes/report-sharing.js";
 
 const app = Fastify({ logger: { level: "info" } });
 await app.register(cors, { origin: true });
 await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 10 } });
 
-app.setErrorHandler((err: any, _req, reply) => {
-  if (err instanceof AccessDenied) return reply.code(403).send({ error: err.message });
-  if (typeof err.statusCode === "number" && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message, code: err.code });
-  app.log.error(err);
-  reply.code(500).send({ error: err.message });
-});
+app.setErrorHandler(httpErrorHandler(app.log));
 
 await migrate((s) => app.log.info(s));
 await migrateDocuments();
 await migrateWriteLayer();
 await migrateTwinDrafts();
 
-for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions]) {
+for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions, recommendations, reportSharing]) {
   await m.register(app);
 }
 

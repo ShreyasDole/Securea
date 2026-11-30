@@ -8,8 +8,9 @@ import * as alerts from "./alerts.js";
 import * as documents from "./documents.js";
 import * as reports from "./reports.js";
 import * as analytics from "./analytics.js";
+import * as recommendations from "./recommendations.js";
 
-const MODULES = [twin, approvals, prediction, alerts, documents, reports, analytics];
+const MODULES = [twin, approvals, prediction, alerts, documents, reports, analytics, recommendations];
 
 export const TOOLS: ToolDef[] = [...CORE_TOOLS, ...MODULES.flatMap((m) => m.TOOLS)];
 export const OFFLINE_ROUTES: OfflineRoute[] = MODULES.flatMap((m) => m.OFFLINE_ROUTES);

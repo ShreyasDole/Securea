@@ -2,7 +2,7 @@
 // goals, preferences, accounts and the RM's access are proposed together and reach the Twin only when the
 // activation is approved (policy AP01). Until then the draft lives in app.twin_drafts and nothing in the Twin changes.
 import { ensureSchema } from "../db/migrate.js";
-import { q } from "../db/client.js";
+import { getDb, q } from "../db/client.js";
 import { config } from "../config.js";
 import { AccessDenied, can, type Principal } from "../auth/principal.js";
 import { canSeeDocument, getDocument } from "../documents/store.js";
@@ -73,6 +73,49 @@ const toDraft = (r: any): Draft => ({ id: r.id, investorId: r.investor_id, name:
 const nextNum = async (sql: string) => ((await q<{ n: number }>(sql))[0]?.n ?? 0) + 1;
 const pad = (n: number, w = 3) => String(n).padStart(w, "0");
 
+// ── ids ──────────────────────────────────────────────────────────────────────
+// While a draft is being edited its record ids are only a preview (the next free numbers). They are reserved for real, under a
+// lock and inside a transaction, when the draft is activated, so two drafts can never end up with the same account or permission id.
+type Kind = "risk" | "goal" | "pref" | "account" | "permission";
+type Starts = Record<Kind, number>;
+const KINDS: Kind[] = ["risk", "goal", "pref", "account", "permission"];
+const ID_SOURCE: Record<Kind, { table: string; column: string }> = {
+  risk: { table: "investor_risk_profile", column: "assessment_id" },
+  goal: { table: "investor_goals", column: "goal_id" },
+  pref: { table: "investor_preferences", column: "preference_id" },
+  account: { table: "account_master", column: "account_id" },
+  permission: { table: "user_permissions", column: "permission_id" },
+};
+const ID_LOCK = 727_274_020;
+const maxSql = (k: Kind) => `SELECT COALESCE(MAX(NULLIF(regexp_replace(${ID_SOURCE[k].column}, '\\D', '', 'g'), '')::int), 0) AS n FROM ${ID_SOURCE[k].table}`;
+
+async function previewStarts(): Promise<Starts> {
+  const out = {} as Starts;
+  for (const k of KINDS) out[k] = await nextNum(maxSql(k));
+  return out;
+}
+
+const idDemand = (input: DraftInput, hasRm: boolean): Record<Kind, number> => ({
+  risk: input.risk ? 1 : 0, goal: input.goals?.length ?? 0, pref: input.preferences?.length ?? 0, account: input.accounts?.length ?? 0, permission: hasRm ? 1 : 0,
+});
+
+/** Reserves `demand[k]` consecutive numbers per kind. One transaction, one advisory lock: concurrent callers queue up. */
+async function reserveStarts(demand: Record<Kind, number>): Promise<Starts> {
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [ID_LOCK]);
+    const out = {} as Starts;
+    for (const k of KINDS) {
+      const inTable = Number((await tx.query<{ n: number }>(maxSql(k))).rows[0]?.n ?? 0);
+      const counter = Number((await tx.query<{ last_value: number }>("SELECT last_value FROM app.id_counters WHERE name = $1", [k])).rows[0]?.last_value ?? 0);
+      const start = Math.max(inTable, counter) + 1;
+      out[k] = start;
+      if (demand[k] > 0) await tx.query("INSERT INTO app.id_counters (name, last_value) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET last_value = EXCLUDED.last_value", [k, start + demand[k] - 1]);
+    }
+    return out;
+  });
+}
+
 function validate(p: Principal, input: DraftInput): string[] {
   const out: string[] = [];
   const i = input.investor ?? ({} as DraftInput["investor"]);
@@ -94,10 +137,12 @@ function validate(p: Principal, input: DraftInput): string[] {
   return out;
 }
 
-async function buildChanges(p: Principal, investorId: string, draftId: string, input: DraftInput): Promise<ChangeInput[]> {
+/** `actor` is whoever prepared the draft (not necessarily who activates it); `starts` are the record ids to use (reserved at activation). */
+async function buildChanges(actor: { userId: string; role: string }, investorId: string, draftId: string, input: DraftInput, starts?: Starts): Promise<ChangeInput[]> {
+  const ids = starts ?? (await previewStarts());
   const i = input.investor;
   const classification = i.investor_classification ?? "Individual - HNI";
-  const rm = i.rm_user_id ?? (p.role === "ROLE_RM" ? p.userId : undefined);
+  const rm = i.rm_user_id ?? (actor.role === "ROLE_RM" ? actor.userId : undefined);
   if (rm) {
     const [u] = await q<any>("SELECT 1 FROM users WHERE user_id = $1 AND role_id = 'ROLE_RM' AND status = 'ACTIVE'", [rm]);
     if (!u) throw new Invalid([`${rm} is not an active relationship manager.`]);
@@ -116,7 +161,7 @@ async function buildChanges(p: Principal, investorId: string, draftId: string, i
       },
     },
   ];
-  let ra = await nextNum("SELECT COALESCE(MAX(NULLIF(regexp_replace(assessment_id, '\\D', '', 'g'), '')::int), 0) AS n FROM investor_risk_profile");
+  let ra = ids.risk;
   if (input.risk) {
     const r = input.risk;
     const id = `RA${pad(ra++)}`;
@@ -125,20 +170,20 @@ async function buildChanges(p: Principal, investorId: string, draftId: string, i
     valid.setUTCFullYear(valid.getUTCFullYear() + 2);
     out.push({
       op: "INSERT", table: "investor_risk_profile", key: { assessment_id: id },
-      row: { assessment_id: id, investor_id: investorId, assessment_date: date, questionnaire_score: r.questionnaire_score ?? null, risk_tolerance: r.risk_tolerance ?? r.risk_category, risk_capacity: r.risk_capacity ?? r.risk_category, risk_category: r.risk_category, max_equity_allocation_pct: r.max_equity_allocation_pct ?? null, valid_until: valid.toISOString().slice(0, 10), is_current: "Y", assessed_by_user_id: p.userId, source_id: "SRC_UPLOAD" },
+      row: { assessment_id: id, investor_id: investorId, assessment_date: date, questionnaire_score: r.questionnaire_score ?? null, risk_tolerance: r.risk_tolerance ?? r.risk_category, risk_capacity: r.risk_capacity ?? r.risk_category, risk_category: r.risk_category, max_equity_allocation_pct: r.max_equity_allocation_pct ?? null, valid_until: valid.toISOString().slice(0, 10), is_current: "Y", assessed_by_user_id: actor.userId, source_id: "SRC_UPLOAD" },
     });
   }
-  let gl = await nextNum("SELECT COALESCE(MAX(NULLIF(regexp_replace(goal_id, '\\D', '', 'g'), '')::int), 0) AS n FROM investor_goals");
+  let gl = ids.goal;
   for (const g of input.goals ?? []) {
     const id = `GL${pad(gl++)}`;
     out.push({ op: "INSERT", table: "investor_goals", key: { goal_id: id }, row: { goal_id: id, investor_id: investorId, goal_type: g.goal_type ?? "OTHER", goal_name: g.goal_name, target_amount_inr: g.target_amount_inr ?? null, target_date: g.target_date ?? null, priority: g.priority ?? 1, status: "ACTIVE", created_date: today, source_id: "SRC_UPLOAD" } });
   }
-  let pr = await nextNum("SELECT COALESCE(MAX(NULLIF(regexp_replace(preference_id, '\\D', '', 'g'), '')::int), 0) AS n FROM investor_preferences");
+  let pr = ids.pref;
   for (const x of input.preferences ?? []) {
     const id = `PR${pad(pr++)}`;
     out.push({ op: "INSERT", table: "investor_preferences", key: { preference_id: id }, row: { preference_id: id, investor_id: investorId, restriction_type: x.restriction_type, value: x.value, limit_pct: x.limit_pct ?? null, reason: x.reason ?? null, effective_date: today, source_id: "SRC_UPLOAD" } });
   }
-  let ac = await nextNum("SELECT COALESCE(MAX(NULLIF(regexp_replace(account_id, '\\D', '', 'g'), '')::int), 0) AS n FROM account_master");
+  let ac = ids.account;
   for (const a of input.accounts ?? []) {
     const [pf] = await q<any>("SELECT 1 FROM portfolio_master WHERE portfolio_id = $1", [a.portfolio_id]);
     if (!pf) throw new Invalid([`Strategy ${a.portfolio_id} does not exist.`]);
@@ -149,8 +194,8 @@ async function buildChanges(p: Principal, investorId: string, draftId: string, i
     });
   }
   if (rm) {
-    const n = await nextNum("SELECT COALESCE(MAX(NULLIF(regexp_replace(permission_id, '\\D', '', 'g'), '')::int), 0) AS n FROM user_permissions");
-    out.push({ op: "INSERT", table: "user_permissions", key: { permission_id: `PM${pad(n)}` }, row: { permission_id: `PM${pad(n)}`, user_id: rm, scope_type: "INVESTOR", scope_id: investorId, access_level: "READ_WRITE", pii_visible: "Y", granted_by: p.userId, granted_at: new Date().toISOString() } });
+    const n = ids.permission;
+    out.push({ op: "INSERT", table: "user_permissions", key: { permission_id: `PM${pad(n)}` }, row: { permission_id: `PM${pad(n)}`, user_id: rm, scope_type: "INVESTOR", scope_id: investorId, access_level: "READ_WRITE", pii_visible: "Y", granted_by: actor.userId, granted_at: new Date().toISOString() } });
   }
   return out;
 }
@@ -161,7 +206,7 @@ async function duplicateOf(i: DraftInput["investor"], exceptInvestorId?: string)
   return d ?? null;
 }
 
-function requireCreator(p: Principal) {
+export function requireCreator(p: Principal) {
   if (!can(p, "UPLOAD_DATA") && !can(p, "ACTIVATE_TWIN")) throw new AccessDenied(`The ${p.roleName} role cannot create a Financial Twin.`);
 }
 
@@ -362,15 +407,38 @@ export async function activateDraft(p: Principal, id: string): Promise<{ draft: 
   const review = await reviewDraft(p, id);
   if (!review.readyToActivate) throw new Invalid(review.blockers);
   if (!d.changeSetId) throw new Error("The draft has no change set.");
-  const approvalRequestId = await requestApproval(p, {
-    actionType: "TWIN_ACTIVATION",
-    subjectType: "INVESTOR",
-    subjectId: d.investorId,
-    payload: { draftId: d.id, investorName: d.name, documentIds: d.documentIds, discrepancies: review.discrepancies.length },
-    changeSetId: d.changeSetId,
-  });
-  await attachApproval(d.changeSetId, approvalRequestId);
-  await q("UPDATE app.twin_drafts SET status = 'PENDING_APPROVAL', approval_request_id = $2, updated_at = $3 WHERE id = $1", [id, approvalRequestId, new Date().toISOString()]);
+
+  // Claim the draft atomically: only one caller can move it out of DRAFT, so two activations can never both go ahead.
+  const claimed = await q("UPDATE app.twin_drafts SET status = 'PENDING_APPROVAL', updated_at = $2 WHERE id = $1 AND status = 'DRAFT' RETURNING id", [id, new Date().toISOString()]);
+  if (!claimed.length) {
+    const now = await getDraft(p, id);
+    throw new Invalid([`The draft is already ${(now?.status ?? "not a draft").toLowerCase().replace(/_/g, " ")}.`]);
+  }
+
+  let approvalRequestId: string | null = null;
+  try {
+    // Record ids (accounts, permissions, goals, ...) are reserved now, under a lock, and the change set is rebuilt with them.
+    // Whoever prepared the draft stays the author of the rows; the activator only asks for the approval.
+    const author = { userId: d.createdBy ?? p.userId, role: (await q<any>("SELECT role_id FROM users WHERE user_id = $1", [d.createdBy]))[0]?.role_id ?? p.role };
+    const hasRm = !!(d.input.investor.rm_user_id || (author.role === "ROLE_RM" && author.userId));
+    const starts = await reserveStarts(idDemand(d.input, hasRm));
+    const changes = await buildChanges(author, d.investorId, id, d.input, starts);
+    await supersedeChangeSet(d.changeSetId);
+    const { changeSetId } = await proposeChange(p, { title: `Create Financial Twin: ${d.name}`, sourceType: "TWIN_CREATE", sourceRef: id, changes });
+    approvalRequestId = await requestApproval(p, {
+      actionType: "TWIN_ACTIVATION",
+      subjectType: "INVESTOR",
+      subjectId: d.investorId,
+      payload: { draftId: d.id, investorName: d.name, documentIds: d.documentIds, discrepancies: review.discrepancies.length },
+      changeSetId,
+    });
+    await attachApproval(changeSetId, approvalRequestId);
+    await q("UPDATE app.twin_drafts SET change_set_id = $2, approval_request_id = $3, updated_at = $4 WHERE id = $1", [id, changeSetId, approvalRequestId, new Date().toISOString()]);
+  } catch (e) {
+    // nothing was asked of an approver: hand the draft back so it can be fixed and activated again
+    if (!approvalRequestId) await q("UPDATE app.twin_drafts SET status = 'DRAFT', updated_at = $2 WHERE id = $1 AND status = 'PENDING_APPROVAL'", [id, new Date().toISOString()]);
+    throw e;
+  }
   await recordAudit(p, { action: "REQUEST_TWIN_ACTIVATION", entityType: "INVESTOR", entityId: d.investorId, outcome: "ALLOWED", reason: d.name });
   const ap = (await getApproval(approvalRequestId))!;
   return { draft: (await getDraft(p, id))!, approvalRequestId, approverRoles: ap.approverRoles };

@@ -1,7 +1,7 @@
 // What each role sees in the Workbench. A tab appears only for the roles that work in it; the first tab is the role's home.
 // This shapes the screen. The real protection is in the backend, which refuses what a role may not read or do.
 
-export type NavKey = "queue" | "clients" | "decisions" | "controls" | "activity";
+export type NavKey = "queue" | "clients" | "decisions" | "controls" | "activity" | "reports";
 export interface NavTab { key: NavKey; href: string; label: string; also?: string[] }
 
 const BASE: Record<NavKey, { href: string; also?: string[] }> = {
@@ -10,22 +10,23 @@ const BASE: Record<NavKey, { href: string; also?: string[] }> = {
   decisions: { href: "/workbench/decisions" },
   controls: { href: "/workbench/connections" },
   activity: { href: "/workbench/activity" },
+  reports: { href: "/workbench/reports" },
 };
 
 const tab = (key: NavKey, label: string): NavTab => ({ key, label, ...BASE[key] });
 
 /** Tabs in display order. The first one is where the role lands. */
 const ROLE_TABS: Record<string, NavTab[]> = {
-  ROLE_ANALYST: [tab("queue", "Research"), tab("clients", "Portfolios")],
-  ROLE_PM: [tab("queue", "My Queue"), tab("clients", "Portfolios"), tab("decisions", "Decisions")],
-  ROLE_RM: [tab("queue", "My Queue"), tab("clients", "Clients"), tab("decisions", "Decisions")],
-  ROLE_COMPLIANCE: [tab("queue", "My Queue"), tab("decisions", "Decisions"), tab("clients", "Clients & Portfolios"), tab("activity", "Audit")],
-  ROLE_CIO: [tab("queue", "Overview"), tab("decisions", "Decisions"), tab("clients", "Clients & Portfolios")],
+  ROLE_ANALYST: [tab("queue", "Research"), tab("clients", "Portfolios"), tab("reports", "Reports")],
+  ROLE_PM: [tab("queue", "My Queue"), tab("clients", "Portfolios"), tab("decisions", "Decisions"), tab("reports", "Reports")],
+  ROLE_RM: [tab("queue", "My Queue"), tab("clients", "Clients"), tab("decisions", "Decisions"), tab("reports", "Reports")],
+  ROLE_COMPLIANCE: [tab("queue", "My Queue"), tab("decisions", "Decisions"), tab("clients", "Clients & Portfolios"), tab("reports", "Reports"), tab("activity", "Audit")],
+  ROLE_CIO: [tab("queue", "Overview"), tab("decisions", "Decisions"), tab("clients", "Clients & Portfolios"), tab("reports", "Reports")],
   ROLE_OPS: [tab("controls", "Data & Controls"), tab("queue", "My Queue"), tab("decisions", "Decisions"), tab("activity", "Activity")],
   ROLE_ADMIN: [tab("controls", "Access & Sources"), tab("activity", "Audit")],
 };
 
-const ALL: NavTab[] = [tab("queue", "My Queue"), tab("clients", "Clients & Portfolios"), tab("decisions", "Decisions"), tab("controls", "Data & Controls"), tab("activity", "Activity & Audit")];
+const ALL: NavTab[] = [tab("queue", "My Queue"), tab("clients", "Clients & Portfolios"), tab("decisions", "Decisions"), tab("controls", "Data & Controls"), tab("activity", "Activity & Audit"), tab("reports", "Reports")];
 
 export const tabsFor = (role?: string | null): NavTab[] => (role && ROLE_TABS[role]) || ALL;
 export const homeFor = (role?: string | null): string => tabsFor(role)[0].href;

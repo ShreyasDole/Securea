@@ -7,6 +7,8 @@ import { resolveScope } from "../domain/scope.js";
 import { isReportType } from "../reports/build.js";
 import { generateReport, reportBlock } from "../reports/service.js";
 import { REPORT_TYPES, type ReportType } from "../reports/types.js";
+import { listReports } from "../reports/store.js";
+import { releasesOf, sharedWithMe, sharesOf } from "../reports/sharing.js";
 import { actionRule, SRC, scopeSchema } from "./core.js";
 import { TOOLS as ANALYTICS } from "./analytics.js";
 import { CORE_TOOLS } from "./core.js";
@@ -157,9 +159,57 @@ export function reportTypeIn(s: string): ReportType {
   return "PORTFOLIO_REVIEW";
 }
 
-export const TOOLS: ToolDef[] = [generateReportTool, draftClientUpdate];
+const STATE_TEXT = { PENDING: "waiting for Compliance", APPROVED: "approved, not yet sent", REJECTED: "rejected by Compliance", SENT: "sent" } as const;
+
+// Read-only on purpose. Sharing inside the firm is a person's click on the report page, and releasing a report outside the firm is
+// SHARE_REPORT_EXTERNALLY: a person asks, Compliance approves (policy AP06). AI may not initiate either (action_permissions.csv).
+const getReportSharing: ToolDef = {
+  name: "get_report_sharing",
+  label: (a) => `Checking who ${a.report_id ?? "your reports"} are shared with`,
+  description:
+    "Who the user's reports are shared with inside the firm, what reports colleagues shared with them, and the approval status of any request to send a report outside the firm. " +
+    "Read-only: it cannot share or send anything. Optionally pass report_id (RPTxxxxx).",
+  parameters: { type: "object", properties: { report_id: { type: "string", description: "A report id such as RPT00012. Omit for all of the user's reports." } } },
+  async run(args, ctx) {
+    requireCap(ctx.principal, "VIEW_PORTFOLIO_DATA");
+    const only = args.report_id ? String(args.report_id).toUpperCase() : null;
+    if (only && !/^RPT\d{1,8}$/.test(only)) throw new Error("A report id looks like RPT00012.");
+    const mine = (await listReports(ctx.principal.userId, 50)).filter((r) => !only || r.id === only);
+    const rows: (string | number | null)[][] = [];
+    const data: any[] = [];
+    for (const r of mine) {
+      const shares = await sharesOf(ctx.principal, r.id);
+      const releases = await releasesOf(ctx.principal, r.id);
+      data.push({ reportId: r.id, title: r.title, sharedWith: shares.map((s) => s.sharedWithName), outside: releases.map((x) => ({ recipient: x.recipientName, state: x.state, approvalId: x.approvalId })) });
+      rows.push([r.id, r.title, shares.length ? shares.map((s) => s.sharedWithName).join(", ") : "nobody", releases.length ? releases.map((x) => `${x.recipientName}: ${STATE_TEXT[x.state]}`).join("; ") : "not requested"]);
+    }
+    const incoming = only ? [] : await sharedWithMe(ctx.principal);
+    for (const r of incoming) rows.push([r.id, r.title, `shared with you by ${r.sharedByName ?? r.sharedBy}`, "n/a"]);
+    if (only && !data.length) throw new Error(`${only} is not one of your reports. Open it from the Reports page to see who it is shared with.`);
+    return {
+      data: { reports: data, sharedWithYou: incoming.map((r) => ({ reportId: r.id, title: r.title, by: r.sharedByName })), outsideTheFirm: "Sending a report outside the firm needs a person to ask and Compliance to approve." },
+      blocks: [{ type: "table", title: "Report sharing", columns: ["Report", "Title", "Shared inside the firm with", "Outside the firm"], rows, note: "Read-only. Share or request a release from the Reports page." }],
+      sources: [SRC.calc],
+    };
+  },
+  explain: (d) =>
+    `${d.reports.length} of your reports ${d.reports.length === 1 ? "is" : "are"} listed` +
+    (d.reports.some((r: any) => r.sharedWith.length) ? `; ${d.reports.filter((r: any) => r.sharedWith.length).length} shared with colleagues` : "; none shared with colleagues") +
+    (d.reports.some((r: any) => r.outside.length) ? `, and ${d.reports.reduce((n: number, r: any) => n + r.outside.length, 0)} request(s) to send outside the firm, each with its Compliance status in the table` : "") +
+    `. ${d.sharedWithYou.length ? `${d.sharedWithYou.length} report(s) were shared with you. ` : ""}I cannot share or send reports: ${d.outsideTheFirm}`,
+};
+
+export const TOOLS: ToolDef[] = [generateReportTool, draftClientUpdate, getReportSharing];
 
 export const OFFLINE_ROUTES: OfflineRoute[] = [
+  {
+    // "Who did I share the report with?" / "Was the release approved?" / "reports shared with me"
+    match: (s) => has(s, "report") && has(s, "shared", "share status", "who has", "release", "sent outside", "approved to send", "approval status", "shared with me"),
+    plan: (s) => {
+      const m = s.match(/\brpt\d{1,8}\b/i);
+      return [{ name: "get_report_sharing", args: m ? { report_id: m[0] } : {} }];
+    },
+  },
   {
     // "Draft a note to the client about ..." / "Write a client update for INV003"
     match: (s) => has(s, "draft", "write", "compose", "prepare") && has(s, "client update", "update for", "note to the client", "email to", "message to", "update to the client", "letter to") && !has(s, "report"),

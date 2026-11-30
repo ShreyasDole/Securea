@@ -4,13 +4,13 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Inbox, Users, Scale, PlugZap, History, type LucideIcon } from "lucide-react";
+import { Inbox, Users, Scale, PlugZap, History, FileText, type LucideIcon } from "lucide-react";
 import Dots from "@/components/ui/Dots";
 import { allowedPath, homeFor, tabsFor, type NavKey } from "@/lib/nav";
 import { useUser } from "@/lib/user-context";
 import { cn } from "@/lib/utils";
 
-const ICON: Record<NavKey, LucideIcon> = { queue: Inbox, clients: Users, decisions: Scale, controls: PlugZap, activity: History };
+const ICON: Record<NavKey, LucideIcon> = { queue: Inbox, clients: Users, decisions: Scale, controls: PlugZap, activity: History, reports: FileText };
 
 export default function WorkbenchLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

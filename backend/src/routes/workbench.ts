@@ -7,11 +7,13 @@ import { scopedFindings } from "../domain/quality.js";
 import { investorProfile } from "../domain/investor.js";
 import { overview } from "../domain/portfolio.js";
 import { latestDate, resolveScope } from "../domain/scope.js";
+import { BadInput, intParam, textParam } from "./validate.js";
 
 /** ?limit (default 60, max 500) and ?before (ISO timestamp) for paged feeds. */
 function paging(query: any): { limit: number; before: string | null } {
-  const limit = Math.min(Math.max(Number(query?.limit ?? 60) || 60, 1), 500);
-  const before = typeof query?.before === "string" && query.before ? query.before : null;
+  const limit = intParam(query?.limit, "limit", { def: 60, min: 1, max: 500 });
+  const before = textParam(query?.before, "before", 40) ?? null;
+  if (before && Number.isNaN(Date.parse(before))) throw new BadInput("before must be an ISO date or timestamp.");
   return { limit, before };
 }
 

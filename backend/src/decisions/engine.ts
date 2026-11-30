@@ -70,6 +70,8 @@ export interface Decision {
   cioReasons: string[];
   checks: Check[];
   outcome: string | null;
+  /** The recommendation this was drafted from (kept in body jsonb), so the pages can show "decision in flight" against it. */
+  recommendationId: string | null;
 }
 
 const OPEN: Stage[] = ["DRAFT", "COMPLIANCE_REVIEW", "CIO_APPROVAL", "CLIENT_CONSENT", "EXECUTION", "RECONCILIATION"];
@@ -114,11 +116,12 @@ async function hydrate(row: any): Promise<Decision> {
     createdByName: await userName(row.created_by), createdAt: row.created_at, updatedAt: row.updated_at, rationale: row.rationale, trades: b.trades ?? [],
     exceptionDays: b.exceptionDays ?? null, breaches: b.breaches ?? [], investorIds: b.investorIds ?? [], accountIds: b.accountIds ?? [], consents: row.consents ?? {},
     notionalInr: b.notionalInr ?? 0, aumInr: b.aumInr ?? 0, needsCio: !!b.needsCio, cioReasons: b.cioReasons ?? [], checks: b.checks ?? [], outcome: row.outcome,
+    recommendationId: b.recommendationId ?? null,
   };
 }
 const bodyOf = (d: Decision) => ({
   portfolioName: d.portfolioName, trades: d.trades, exceptionDays: d.exceptionDays, breaches: d.breaches, investorIds: d.investorIds, accountIds: d.accountIds,
-  notionalInr: d.notionalInr, aumInr: d.aumInr, needsCio: d.needsCio, cioReasons: d.cioReasons, checks: d.checks,
+  notionalInr: d.notionalInr, aumInr: d.aumInr, needsCio: d.needsCio, cioReasons: d.cioReasons, checks: d.checks, recommendationId: d.recommendationId,
 });
 
 async function save(d: Decision) {
@@ -216,9 +219,14 @@ async function refresh(d: Decision) {
 
 // ── creating ─────────────────────────────────────────────────────────────────
 
-export async function createDraft(p: Principal, input: { type: DecisionType; portfolioId: string; title?: string; rationale?: string; exceptionDays?: number }): Promise<Decision> {
+export async function createDraft(p: Principal, input: { type: DecisionType; portfolioId: string; title?: string; rationale?: string; exceptionDays?: number; recommendationId?: string }): Promise<Decision> {
   await migrateDecisions();
   if (!can(p, "PREPARE_PROPOSAL")) throw new AccessDenied(`${p.roleName} cannot prepare investment proposals (needs PREPARE_PROPOSAL).`);
+  const recId = input.recommendationId?.trim() || null;
+  if (recId) {
+    const inFlight = (await listAll()).find((x) => x.recommendationId === recId && isOpen(x.stage));
+    if (inFlight) throw new Error(`${inFlight.id} is already open for this recommendation (${STAGE_LABEL[inFlight.stage].toLowerCase()}).`);
+  }
   const [pf] = await q<any>("SELECT portfolio_id, portfolio_name FROM portfolio_master WHERE portfolio_id = $1", [input.portfolioId]);
   if (!pf) throw new Error(`No portfolio ${input.portfolioId}.`);
   const mine = new Set(await accessibleAccounts(p));
@@ -259,7 +267,7 @@ export async function createDraft(p: Principal, input: { type: DecisionType; por
     id, type: input.type, title: input.title?.trim() || (input.type === "REBALANCE" ? `${pf.portfolio_name}: trim to cure ${new Set(trades.map((t) => t.ruleId)).size === 1 ? "a mandate breach" : "mandate breaches"}` : `${pf.portfolio_name}: mandate exception request`),
     portfolioId: pf.portfolio_id, portfolioName: pf.portfolio_name, stage: "DRAFT", createdBy: p.userId, createdByName: p.name, createdAt: now(), updatedAt: now(),
     rationale: input.rationale?.trim() ?? "", trades, exceptionDays: input.type === "EXCEPTION_REQUEST" ? Math.max(1, Math.min(180, Math.round(input.exceptionDays ?? 30))) : null,
-    breaches: breaches.filter((b) => accountIds.includes(b.accountId)), investorIds, accountIds, consents: {}, notionalInr: r2(notional), aumInr: r2(aum), needsCio: false, cioReasons: [], checks: [], outcome: null,
+    breaches: breaches.filter((b) => accountIds.includes(b.accountId)), investorIds, accountIds, consents: {}, notionalInr: r2(notional), aumInr: r2(aum), needsCio: false, cioReasons: [], checks: [], outcome: null, recommendationId: recId,
   };
   await refresh(d);
   await q("INSERT INTO app.decisions (id, type, title, portfolio_id, stage, created_by, created_at, updated_at, rationale, body, consents, outcome) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)", [d.id, d.type, d.title, d.portfolioId, d.stage, d.createdBy, d.createdAt, d.updatedAt, d.rationale, JSON.stringify(bodyOf(d)), "{}", null]);

@@ -80,7 +80,8 @@ export async function runAll(opts: { forceMarket?: boolean; market?: boolean; na
   const t0 = Date.now();
   try {
     monitorStatus.phase = "market";
-    const newIntel = opts.market ?? process.env.MONITOR_MARKET !== "off" ? await refreshMarket(!!opts.forceMarket) : new Map<string, MarketIntelItem[]>();
+    // Market reads (Gemini + Google Search) only on the scheduled loop when MONITOR_MARKET=on, or when a person asks for one.
+    const newIntel = (opts.market ?? marketEnabled()) ? await refreshMarket(!!opts.forceMarket) : new Map<string, MarketIntelItem[]>();
     monitorStatus.phase = "twins";
     const findings = await allFindings();
     const out: ClientRun[] = [];
@@ -120,10 +121,15 @@ export async function runOne(investorId: string, forceMarket = false): Promise<(
   return r ? { ...r, market } : null;
 }
 
+/** Background jobs are opt-in: only the exact value "on" enables them (not "true", "1" or anything else). */
+export const monitorEnabled = () => process.env.TWIN_MONITOR === "on";
+export const marketEnabled = () => process.env.MONITOR_MARKET === "on";
+
 let timer: NodeJS.Timeout | null = null;
 
 export function startMonitor(log: (s: string) => void = () => {}) {
-  if (timer || process.env.TWIN_MONITOR === "off") return;
+  // Off unless TWIN_MONITOR=on: the monitor can spend Gemini budget, so it never starts by accident. Twins are still computed on demand.
+  if (timer || !monitorEnabled()) return;
   const tick = async () => {
     try {
       const r = await runAll();

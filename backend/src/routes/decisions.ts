@@ -2,12 +2,13 @@
 //   GET   /api/decisions/meta           stages, thresholds and who owns each step
 //   GET   /api/decisions?scope=mine|open|all
 //   GET   /api/decisions/:id            the proposal, its pre-trade checks, route, trail and what the caller may do now
-//   POST  /api/decisions                { type: REBALANCE | EXCEPTION_REQUEST, portfolioId, title?, rationale?, exceptionDays? }
+//   POST  /api/decisions                { type: REBALANCE | EXCEPTION_REQUEST, portfolioId, title?, rationale?, exceptionDays?, recommendationId? }
 //   PATCH /api/decisions/:id            { title?, rationale?, dropTrades?, exceptionDays? }   maker only, while a draft
 //   POST  /api/decisions/:id/actions    { action, note?, mode?, investorIds? }
 import type { FastifyInstance } from "fastify";
 import { AccessDenied, type Principal } from "../auth/principal.js";
 import { principalOf } from "../auth/request.js";
+import { intParam } from "./validate.js";
 import { act, actionsFor, canSee, createDraft, edit, eventsOf, getDecision, isOpen, listAll, MakerCheckerError, migrateDecisions, plan, STAGE_LABEL, THRESHOLDS, waitingOn, type Decision, type Stage } from "../decisions/engine.js";
 
 export async function decisionRow(p: Principal, d: Decision) {
@@ -16,7 +17,7 @@ export async function decisionRow(p: Principal, d: Decision) {
   return {
     id: d.id, type: d.type, title: d.title, portfolioId: d.portfolioId, portfolioName: d.portfolioName, stage: d.stage, stageLabel: STAGE_LABEL[d.stage], open: isOpen(d.stage),
     createdBy: d.createdBy, createdByName: d.createdByName, createdAt: d.createdAt, updatedAt: d.updatedAt, notionalInr: d.notionalInr, needsCio: d.needsCio,
-    clients: d.investorIds.length, consented: Object.keys(d.consents).length, outcome: d.outcome,
+    clients: d.investorIds.length, consented: Object.keys(d.consents).length, outcome: d.outcome, recommendationId: d.recommendationId,
     waitingOn: w?.label ?? null, yourMove: actions.some((a) => !a.disabledReason), blocked: actions.find((a) => a.disabledReason)?.disabledReason ?? null,
   };
 }
@@ -64,9 +65,10 @@ export async function register(app: FastifyInstance) {
     const p = await principalOf(req);
     const b = (req.body ?? {}) as any;
     if (b.type !== "REBALANCE" && b.type !== "EXCEPTION_REQUEST") return reply.code(400).send({ error: "type must be REBALANCE or EXCEPTION_REQUEST." });
-    if (!b.portfolioId) return reply.code(400).send({ error: "portfolioId is required." });
+    if (!b.portfolioId || typeof b.portfolioId !== "string") return reply.code(400).send({ error: "portfolioId is required." });
+    const exceptionDays = b.exceptionDays == null ? undefined : intParam(b.exceptionDays, "exceptionDays", { def: 30, min: 1, max: 180 });
     try {
-      return await createDraft(p, { type: b.type, portfolioId: String(b.portfolioId).toUpperCase(), title: b.title, rationale: b.rationale, exceptionDays: b.exceptionDays });
+      return await createDraft(p, { type: b.type, portfolioId: String(b.portfolioId).toUpperCase(), title: b.title, rationale: b.rationale, exceptionDays, recommendationId: b.recommendationId ? String(b.recommendationId) : undefined });
     } catch (e: any) {
       if (e instanceof AccessDenied) throw e;
       return reply.code(409).send({ error: e.message });

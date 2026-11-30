@@ -9,9 +9,9 @@
 //   GET  /api/twins/lookup?crmRef=     is this CRM record already in the Twin?
 import type { FastifyInstance } from "fastify";
 import { principalOf } from "../auth/request.js";
-import { AccessDenied, type Principal } from "../auth/principal.js";
+import { AccessDenied, accessibleInvestors, requireCap, type Principal } from "../auth/principal.js";
 import { q } from "../db/client.js";
-import { activateDraft, attachDocuments, createDraft, DuplicateInvestor, getDraft, Invalid, listDrafts, reviewDraft, updateDraft } from "../twins/create.js";
+import { activateDraft, attachDocuments, createDraft, DuplicateInvestor, getDraft, Invalid, listDrafts, requireCreator, reviewDraft, updateDraft } from "../twins/create.js";
 
 export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req: any) => Promise<Principal>) {
   const guard = async (reply: any, fn: () => Promise<unknown>, ok = 200) => {
@@ -34,7 +34,7 @@ export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req
 
   // the strategies an account can be linked to, and the RMs a Twin can be assigned to
   app.get("/api/twins/options", async (req) => {
-    await principalOf(req);
+    requireCreator(await principalOf(req));
     return {
       strategies: await q("SELECT portfolio_id, portfolio_name, asset_class_focus FROM portfolio_master WHERE status = 'ACTIVE' ORDER BY portfolio_id"),
       relationshipManagers: await q("SELECT user_id, full_name FROM users WHERE role_id = 'ROLE_RM' AND status = 'ACTIVE' ORDER BY user_id"),
@@ -43,11 +43,16 @@ export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req
 
   app.get("/api/twins/lookup", async (req, reply) => {
     const p = await principalOf(req);
-    void p;
-    const ref = (req.query as any).crmRef as string | undefined;
-    if (!ref) return reply.code(400).send({ error: "crmRef is required." });
-    const [r] = await q<any>("SELECT investor_id, investor_name, source_id, source_record_id FROM investor_master WHERE source_record_id = $1", [ref]);
-    return r ? { found: true, alreadyInTwin: true, investor: r } : { found: false };
+    requireCreator(p);
+    requireCap(p, "VIEW_INVESTOR_PII"); // the answer names a client
+    const ref = (req.query as any).crmRef;
+    if (typeof ref !== "string" || !ref.trim()) return reply.code(400).send({ error: "crmRef is required." });
+    if (ref.length > 100) return reply.code(400).send({ error: "crmRef is too long." });
+    const [r] = await q<any>("SELECT investor_id, investor_name, source_id, source_record_id FROM investor_master WHERE source_record_id = $1", [ref.trim()]);
+    if (!r) return { found: false };
+    // Someone who creates Twins must be able to learn the record already exists, but only sees who it is when it is in their scope.
+    if (!(await accessibleInvestors(p)).includes(r.investor_id)) return { found: true, alreadyInTwin: true, investor: null, note: "This CRM record is already in the Twin, under a client outside your access." };
+    return { found: true, alreadyInTwin: true, investor: r };
   });
 
   app.get("/api/twins/:id", async (req, reply) => {
