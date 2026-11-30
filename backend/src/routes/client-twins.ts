@@ -117,7 +117,9 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/clients/:id/events", async (req, reply) => {
     const p = await principalOf(req);
+    requireCap(p, "VIEW_PORTFOLIO_DATA");
     const id = String((req.params as any).id).toUpperCase();
+    if (!(await accessibleInvestors(p)).includes(id)) throw new AccessDenied(`${p.name} (${p.roleName}) is not authorised to access investor ${id}.`);
     const a = await access(p, id);
     if (!a) return reply.code(404).send({ error: `No monitored twin for ${id}.` });
     if (!a.full) return [];
@@ -126,7 +128,9 @@ export async function register(app: FastifyInstance) {
 
   app.post("/api/clients/:id/refresh", async (req, reply) => {
     const p = await principalOf(req);
+    requireCap(p, "VIEW_PORTFOLIO_DATA");
     const id = String((req.params as any).id).toUpperCase();
+    if (!(await accessibleInvestors(p)).includes(id)) throw new AccessDenied(`${p.name} (${p.roleName}) is not authorised to access investor ${id}.`);
     const a = await access(p, id);
     if (!a) return reply.code(404).send({ error: `No monitored twin for ${id}.` });
     if (!a.full) throw new AccessDenied("Refreshing needs access to every account of this person.");

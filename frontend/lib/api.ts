@@ -1,3 +1,4 @@
+import { authHeaders, handleUnauthorized } from "./auth-token";
 import type { Block, Source } from "./blocks";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
@@ -9,7 +10,9 @@ export type AgentEvent =
   | { type: "sources"; sources: Source[] }
   | { type: "followups"; items: string[] }
   | { type: "error"; message: string }
-  | { type: "done"; toolsUsed: string[]; engine: "gemini" | "offline" };
+  | { type: "done"; toolsUsed: string[]; engine: "gemini" | "offline" }
+  | { type: "conversation"; id: string; title: string }
+  | { type: "message"; id: number; conversationId: string };
 
 export interface ApiUser {
   user_id: string;
@@ -29,15 +32,17 @@ export interface Me {
 }
 
 export async function api<T>(path: string, userId: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { headers: { "x-user-id": userId }, cache: "no-store" });
+  const res = await fetch(`${API_URL}${path}`, { headers: { ...authHeaders() }, cache: "no-store" });
   const body = await res.json().catch(() => ({}));
+  handleUnauthorized(res.status);
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body as T;
 }
 
-/** Downloads a file the API protects with the user header (a plain link cannot send it) and hands it to the browser. */
+/** Downloads a file the API protects with a Bearer token (a plain link cannot send it) and hands it to the browser. */
 export async function downloadFile(path: string, userId: string, fallbackName: string): Promise<void> {
-  const res = await fetch(`${API_URL}${path}`, { headers: { "x-user-id": userId }, cache: "no-store" });
+  const res = await fetch(`${API_URL}${path}`, { headers: { ...authHeaders() }, cache: "no-store" });
+  handleUnauthorized(res.status);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error ?? `Download failed (${res.status})`);
@@ -55,16 +60,17 @@ export async function downloadFile(path: string, userId: string, fallbackName: s
 
 /** Streams a chat turn as server-sent events. Resolves when the stream ends. */
 export async function streamChat(
-  args: { userId: string; message: string; investorId?: string; documentIds?: string[]; history?: { role: "user" | "assistant"; text: string }[] },
+  args: { userId: string; message: string; investorId?: string; documentIds?: string[]; conversationId?: string; history?: { role: "user" | "assistant"; text: string }[] },
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(`${API_URL}/api/chat`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-user-id": args.userId },
-    body: JSON.stringify({ message: args.message, investorId: args.investorId, history: args.history, documentIds: args.documentIds }),
+    headers: { "content-type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ message: args.message, investorId: args.investorId, conversationId: args.conversationId, documentIds: args.documentIds }),
     signal,
   });
+  handleUnauthorized(res.status);
   if (!res.ok || !res.body) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error ?? `Chat failed (${res.status})`);
@@ -90,4 +96,37 @@ export async function streamChat(
       }
     }
   }
+}
+
+/** JSON request with a body (PATCH/POST/DELETE) for the conversation endpoints. */
+export async function apiSend<T>(path: string, userId: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: { ...authHeaders(), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  const out = await res.json().catch(() => ({}));
+  handleUnauthorized(res.status);
+  if (!res.ok) throw new Error(out.error ?? `Request failed (${res.status})`);
+  return out as T;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  investor_id: string | null;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface StoredMessage {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  blocks: Block[];
+  sources: Source[];
+  tools_used: string[];
+  engine: string | null;
+  feedback: number | null;
 }

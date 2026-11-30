@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "demo:check": "tsx scripts/demo-check.ts",
     "start": "tsx src/server.ts",
     "load": "tsx src/db/load.ts",
     "check": "tsc --noEmit",
+    "pipeline": "tsx scripts/pipeline.ts",
+    "load:behaviour": "tsx scripts/load-behaviour.ts",
     "eval": "tsx test/eval/run-eval.ts",
     "test": "node --import tsx --import ./test/bootstrap.ts --test --test-concurrency=1 \"test/**/*.test.ts\"",
     "test:unit": "node --import tsx --import ./test/bootstrap.ts --test \"test/unit/**/*.test.ts\"",

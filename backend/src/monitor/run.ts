@@ -80,7 +80,7 @@ export async function runAll(opts: { forceMarket?: boolean; market?: boolean; na
   const t0 = Date.now();
   try {
     monitorStatus.phase = "market";
-    const newIntel = opts.market ?? process.env.MONITOR_MARKET !== "off" ? await refreshMarket(!!opts.forceMarket) : new Map<string, MarketIntelItem[]>();
+    const newIntel = opts.market ?? (process.env.MONITOR_MARKET ?? "off") === "on" ? await refreshMarket(!!opts.forceMarket) : new Map<string, MarketIntelItem[]>();
     monitorStatus.phase = "twins";
     const findings = await allFindings();
     const out: ClientRun[] = [];
@@ -123,7 +123,7 @@ export async function runOne(investorId: string, forceMarket = false): Promise<(
 let timer: NodeJS.Timeout | null = null;
 
 export function startMonitor(log: (s: string) => void = () => {}) {
-  if (timer || process.env.TWIN_MONITOR === "off") return;
+  if (timer || (process.env.TWIN_MONITOR ?? "off") !== "on") return; // opt-in: TWIN_MONITOR=on
   const tick = async () => {
     try {
       const r = await runAll();

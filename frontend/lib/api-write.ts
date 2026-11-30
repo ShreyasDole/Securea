@@ -1,3 +1,4 @@
+import { authHeaders, handleUnauthorized } from "./auth-token";
 // Writes and uploads to the backend. Reads stay in lib/api.ts (api) and lib/use-api.ts (useApi).
 import { API_URL } from "./api";
 
@@ -12,11 +13,12 @@ export class ApiError extends Error {
 export async function send<T>(method: "POST" | "PUT" | "PATCH", path: string, userId: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method,
-    headers: { "content-type": "application/json", "x-user-id": userId },
+    headers: { "content-type": "application/json", ...authHeaders() },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
   });
   const json = await res.json().catch(() => ({}));
+  handleUnauthorized(res.status);
   if (!res.ok) throw new ApiError(json.error ?? `Request failed (${res.status})`, res.status, json);
   return json as T;
 }
@@ -38,7 +40,7 @@ export function uploadDocument(file: File, userId: string, onProgress?: (percent
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_URL}/api/documents`);
-    xhr.setRequestHeader("x-user-id", userId);
+    for (const [k, v] of Object.entries(authHeaders())) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
     };
@@ -51,6 +53,7 @@ export function uploadDocument(file: File, userId: string, onProgress?: (percent
         /* not json */
       }
       const doc = body.documents?.[0];
+      handleUnauthorized(xhr.status);
       if (xhr.status >= 200 && xhr.status < 300 && doc && !doc.error) return resolve(doc as UploadedDoc);
       reject(new Error(doc?.error ?? body.error ?? `Upload failed (${xhr.status})`));
     };

@@ -204,7 +204,7 @@ export async function listDocuments(f: DocFilter = {}): Promise<StoredDoc[]> {
   if (f.status) add("d.status = ?", f.status);
   if (f.accountId) add("(';' || COALESCE(d.account_id, '') || ';') LIKE ?", `%;${f.accountId};%`);
   if (f.text) {
-    p.push(`%${f.text.toLowerCase()}%`);
+    p.push(`%${f.text.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`);
     const n = p.length;
     where.push(`(lower(d.file_name) LIKE $${n} OR lower(COALESCE(d.notes, '')) LIKE $${n} OR lower(d.doc_type) LIKE $${n} OR lower(COALESCE(i.investor_name, '')) LIKE $${n})`);
   }

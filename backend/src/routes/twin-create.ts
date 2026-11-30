@@ -9,7 +9,7 @@
 //   GET  /api/twins/lookup?crmRef=     is this CRM record already in the Twin?
 import type { FastifyInstance } from "fastify";
 import { principalOf } from "../auth/request.js";
-import { AccessDenied, type Principal } from "../auth/principal.js";
+import { AccessDenied, accessibleInvestors, can, type Principal } from "../auth/principal.js";
 import { q } from "../db/client.js";
 import { activateDraft, attachDocuments, createDraft, DuplicateInvestor, getDraft, Invalid, listDrafts, reviewDraft, updateDraft } from "../twins/create.js";
 
@@ -34,7 +34,8 @@ export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req
 
   // the strategies an account can be linked to, and the RMs a Twin can be assigned to
   app.get("/api/twins/options", async (req) => {
-    await principalOf(req);
+    const p = await principalOf(req);
+    if (!can(p, "UPLOAD_DATA") && !can(p, "ACTIVATE_TWIN")) throw new AccessDenied(`The ${p.roleName} role cannot create a Financial Twin.`);
     return {
       strategies: await q("SELECT portfolio_id, portfolio_name, asset_class_focus FROM portfolio_master WHERE status = 'ACTIVE' ORDER BY portfolio_id"),
       relationshipManagers: await q("SELECT user_id, full_name FROM users WHERE role_id = 'ROLE_RM' AND status = 'ACTIVE' ORDER BY user_id"),
@@ -43,11 +44,14 @@ export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req
 
   app.get("/api/twins/lookup", async (req, reply) => {
     const p = await principalOf(req);
-    void p;
+    if (!can(p, "UPLOAD_DATA") && !can(p, "ACTIVATE_TWIN")) throw new AccessDenied(`The ${p.roleName} role cannot create a Financial Twin.`);
     const ref = (req.query as any).crmRef as string | undefined;
     if (!ref) return reply.code(400).send({ error: "crmRef is required." });
     const [r] = await q<any>("SELECT investor_id, investor_name, source_id, source_record_id FROM investor_master WHERE source_record_id = $1", [ref]);
-    return r ? { found: true, alreadyInTwin: true, investor: r } : { found: false };
+    if (!r) return { found: false };
+    // Name and ids only for investors in the caller's scope (and PII-cleared roles); otherwise just "already exists".
+    const inScope = (await accessibleInvestors(p)).includes(r.investor_id);
+    return inScope && p.pii ? { found: true, alreadyInTwin: true, investor: r } : { found: true, alreadyInTwin: true, investor: { investor_id: inScope ? r.investor_id : null } };
   });
 
   app.get("/api/twins/:id", async (req, reply) => {

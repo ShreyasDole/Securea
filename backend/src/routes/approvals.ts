@@ -1,2 +1,2 @@
-// approvals routes. Local write-layer implementation lives in ./local-approvals.ts until Yash's twin/changes flow replaces it.
+// approvals routes: handlers live in ./local-approvals.ts (unified write layer).
 export { register } from "./local-approvals.js";

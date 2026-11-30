@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { getToken, logout } from "./auth-token";
 import { api, type ApiUser, type Me } from "./api";
 
 interface Ctx {
@@ -34,7 +35,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KEY);
-      if (saved) {
+      if (saved && getToken()) {
         setId(saved);
         setSignedIn(true);
       }
@@ -75,6 +76,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(() => {
+    void logout();
     setSignedIn(false);
     setMe(null);
     try {

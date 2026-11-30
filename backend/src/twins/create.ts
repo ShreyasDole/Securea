@@ -206,6 +206,7 @@ export async function listDrafts(p: Principal): Promise<Draft[]> {
 export async function updateDraft(p: Principal, id: string, input: DraftInput): Promise<Draft> {
   const d = await getDraft(p, id);
   if (!d) throw new Error(`No draft ${id}.`);
+  if (d.createdBy !== p.userId) throw new AccessDenied("Only the creator of a draft can edit it.");
   if (d.status !== "DRAFT") throw new Invalid([`A draft that is ${d.status.toLowerCase().replace(/_/g, " ")} cannot be edited.`]);
   const problems = validate(p, input);
   if (problems.length) throw new Invalid(problems);
@@ -222,6 +223,7 @@ export async function updateDraft(p: Principal, id: string, input: DraftInput): 
 export async function attachDocuments(p: Principal, id: string, documentIds: string[]): Promise<Draft> {
   const d = await getDraft(p, id);
   if (!d) throw new Error(`No draft ${id}.`);
+  if (d.createdBy !== p.userId) throw new AccessDenied("Only the creator of a draft can attach documents.");
   if (d.status !== "DRAFT") throw new Invalid([`A draft that is ${d.status.toLowerCase().replace(/_/g, " ")} cannot take more documents.`]);
   for (const docId of documentIds) {
     const doc = await getDocument(docId.toUpperCase());
@@ -360,6 +362,7 @@ export async function activateDraft(p: Principal, id: string): Promise<{ draft: 
   const d = await getDraft(p, id);
   if (!d) throw new Error(`No draft ${id}.`);
   const review = await reviewDraft(p, id);
+  if (d.status !== "DRAFT") throw new Invalid([`A draft that is ${d.status.toLowerCase().replace(/_/g, " ")} cannot be activated.`]);
   if (!review.readyToActivate) throw new Invalid(review.blockers);
   if (!d.changeSetId) throw new Error("The draft has no change set.");
   const approvalRequestId = await requestApproval(p, {

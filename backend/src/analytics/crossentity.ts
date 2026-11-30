@@ -36,12 +36,12 @@ export async function resolveTarget(input: string) {
   const s = String(input ?? "").trim();
   const [inst] = await q<any>("SELECT symbol, instrument_name, issuer_id FROM instrument_master WHERE upper(symbol) = upper($1) OR upper(isin) = upper($1) LIMIT 1", [s]);
   if (inst) return { kind: "SECURITY" as const, id: inst.symbol as string, name: inst.instrument_name as string, symbols: [inst.symbol as string] };
-  const [iss] = await q<any>("SELECT issuer_id, issuer_name FROM issuer_master WHERE upper(issuer_id) = upper($1) OR lower(issuer_name) LIKE lower($2) ORDER BY (upper(issuer_id) = upper($1)) DESC LIMIT 1", [s, `%${s}%`]);
+  const [iss] = await q<any>("SELECT issuer_id, issuer_name FROM issuer_master WHERE upper(issuer_id) = upper($1) OR lower(issuer_name) LIKE lower($2) ORDER BY (upper(issuer_id) = upper($1)) DESC LIMIT 1", [s, `%${s.replace(/[\\%_]/g, "\\$&")}%`]);
   if (iss) {
     const syms = (await q<{ symbol: string }>("SELECT symbol FROM instrument_master WHERE issuer_id = $1", [iss.issuer_id])).map((r) => r.symbol);
     return { kind: "ISSUER" as const, id: iss.issuer_id as string, name: iss.issuer_name as string, symbols: syms };
   }
-  const [byName] = await q<any>("SELECT symbol, instrument_name FROM instrument_master WHERE lower(instrument_name) LIKE lower($1) LIMIT 1", [`%${s}%`]);
+  const [byName] = await q<any>("SELECT symbol, instrument_name FROM instrument_master WHERE lower(instrument_name) LIKE lower($1) LIMIT 1", [`%${s.replace(/[\\%_]/g, "\\$&")}%`]);
   if (byName) return { kind: "SECURITY" as const, id: byName.symbol as string, name: byName.instrument_name as string, symbols: [byName.symbol as string] };
   return null;
 }

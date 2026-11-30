@@ -3,7 +3,7 @@
 // names, no NAV, no account ids). Every item carries the source pages Google returned; nothing is stored without them.
 import { config } from "../config.js";
 import { geminiClient } from "../llm/gemini.js";
-import { recordLlmUsage, tokensFrom } from "../llm/budget.js";
+import { llmAllowed, recordLlmUsage, tokensFrom } from "../llm/budget.js";
 import { q } from "../db/client.js";
 import { saveIntel, setRefreshStatus, refreshStatus } from "./store.js";
 import type { MarketIntelItem } from "./types.js";
@@ -144,7 +144,7 @@ Never invent news. If nothing relevant is found return [].`;
 ${prompt}` : prompt }] }],
         config: { tools: [{ googleSearch: {} }], temperature: 0.1, maxOutputTokens: 12000 },
       });
-      await recordLlmUsage({ model: config.geminiModel, purpose: "market_intel", ...tokensFrom(res.usageMetadata) });
+      await recordLlmUsage({ model: config.geminiModel, purpose: "market_intel", ...tokensFrom(res.usageMetadata), groundingCalls: 1 });
       const chunks = res.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
       sources = chunks.filter((c) => c.web?.uri).map((c) => ({ title: c.web!.title ?? new URL(c.web!.uri!).hostname, url: c.web!.uri! }));
     }
