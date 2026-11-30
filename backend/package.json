@@ -18,7 +18,8 @@
     "db:migrate": "tsx src/db/init.ts --migrate-only",
     "db:status": "tsx src/db/init.ts --status",
     "db:bootstrap": "tsx src/db/bootstrap.ts",
-    "data:wallet": "tsx src/wallet/generate.ts"
+    "data:wallet": "tsx src/wallet/generate.ts",
+    "vercel-build": "node scripts/build-vercel.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
@@ -37,6 +38,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/pdfkit": "^0.17.7",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
 }

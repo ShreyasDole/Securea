@@ -1,0 +1,7 @@
+/node_modules
+/.pgdata*
+/.scratch
+/.uploads
+/.env*
+/test
+/tools

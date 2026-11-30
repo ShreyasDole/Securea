@@ -100,7 +100,11 @@ export async function getDb(): Promise<Db> {
   guard(database);
   if (pool) await closeDb();
   if (/test/i.test(database)) await ensureDatabase(database); // test databases create themselves; real ones must already exist
-  pool = new pg.Pool({ host: pgConfig.host, port: pgConfig.port, user: pgConfig.user, password: pgConfig.password, database, max: 10 });
+  // Hosted Postgres (Neon etc.): a single DATABASE_URL with SSL, and a small pool because serverless instances multiply.
+  const url = process.env.DATABASE_URL;
+  pool = url
+    ? new pg.Pool({ connectionString: url, ssl: { rejectUnauthorized: false }, max: process.env.VERCEL ? 3 : 10 })
+    : new pg.Pool({ host: pgConfig.host, port: pgConfig.port, user: pgConfig.user, password: pgConfig.password, database, max: 10 });
   pool.on("error", (e) => console.error("postgres pool error:", e.message));
   try {
     await pool.query("SELECT 1");

@@ -7,3 +7,9 @@ node_modules/
 # Dataset (CSVs, generated KYC and statement documents). Not committed.
 data/
 .pgdata.*/
+
+.vercel
+.env*
+api/index.js
+api/schema
+api/views.sql

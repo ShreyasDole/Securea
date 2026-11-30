@@ -39,7 +39,7 @@ import * as wallet from "./routes/wallet.js";
 if (authMode() === "jwt") secretCheck();
 else console.warn("[auth] WARNING: AUTH_MODE=demo. The x-user-id header is trusted as identity and demo passwords may be seeded. Never use this outside local development; set AUTH_MODE=jwt and AUTH_SECRET.");
 const app = Fastify({ logger: { level: "info" } });
-await app.register(cors, { origin: true });
+await app.register(cors, { origin: true, methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] });
 await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 10 } });
 
 app.addHook("onRequest", async (req) => {
@@ -67,6 +67,10 @@ for (const m of [core, workbench, twin, auth, approvals, conversations, predicti
   await m.register(app);
 }
 
+export default app;
+
+// On Vercel the platform owns the HTTP server (see api/index.ts); everywhere else we listen and handle signals.
+if (!process.env.VERCEL) {
 await app.listen({ port: config.port, host: "0.0.0.0" });
 
 // A normal stop closes the HTTP server and the Postgres connection pool cleanly.
@@ -82,4 +86,5 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
       process.exit(0);
     }
   });
+}
 }
