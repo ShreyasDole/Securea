@@ -1,9 +1,9 @@
 "use client";
 // Pre-sales desk (UI-01..UI-06): today's opportunities, clients at risk, money moving. Every number comes from
 // backend/src/routes/presales.ts; the RM decides and the client consents before anything happens.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CalendarClock, Sparkles, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Sparkles, X } from "lucide-react";
 import { Card, CardTitle, Chip, Empty, Tile } from "@/components/workbench/ui";
 import { crore, useApi } from "@/lib/use-api";
 import { useUser } from "@/lib/user-context";
@@ -16,6 +16,35 @@ const CATS = ["", "MF_SIP", "MF_LUMPSUM", "STP", "SWP", "PMS", "AIF", "BOND", "N
 const DISMISS_REASONS = ["Not suitable now", "Client already declined", "Already actioned elsewhere", "Wrong data", "Other"];
 const sel = "focus-ring rounded-lg border border-line bg-white px-2 py-1.5 text-[12px] text-ink-2";
 const btn = "focus-ring rounded-full border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-ink-2 hover:bg-canvas disabled:opacity-50";
+
+const PAGE_SIZE = 10;
+
+/** Client-side paging: returns the current slice plus a Pager to render under the list. Resets to page 1 when `resetKey` changes. */
+function usePaged<T>(items: T[] | undefined, resetKey = "") {
+  const [page, setPage] = useState(0);
+  useEffect(() => setPage(0), [resetKey, items?.length]);
+  const total = items?.length ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const cur = Math.min(page, pages - 1);
+  return { slice: (items ?? []).slice(cur * PAGE_SIZE, (cur + 1) * PAGE_SIZE), page: cur, pages, total, setPage };
+}
+
+function Pager({ page, pages, total, setPage }: { page: number; pages: number; total: number; setPage: (n: number) => void }) {
+  if (total <= PAGE_SIZE) return null;
+  const from = page * PAGE_SIZE + 1;
+  const to = Math.min(total, (page + 1) * PAGE_SIZE);
+  const nav = "focus-ring grid h-7 w-7 place-items-center rounded-full border border-line bg-white text-ink-2 hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <nav className="mt-4 flex items-center justify-between border-t border-line pt-3" aria-label="Pagination">
+      <span className="text-[11.5px] text-ink-3">{from}–{to} of {total}</span>
+      <div className="flex items-center gap-2">
+        <button className={nav} aria-label="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft size={14} /></button>
+        <span className="text-[11.5px] tabular-nums text-ink-3">Page {page + 1} of {pages}</span>
+        <button className={nav} aria-label="Next page" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}><ChevronRight size={14} /></button>
+      </div>
+    </nav>
+  );
+}
 
 export default function DeskPage() {
   const { userId } = useUser();
@@ -38,6 +67,10 @@ export default function DeskPage() {
   const opp = useApi<{ items: DeskOpportunity[] }>(`/api/desk/opportunities?${qs}`);
   const risk = useApi<{ items: AtRiskRow[]; method: string }>("/api/desk/at-risk");
   const moving = useApi<{ items: MoneyMovingItem[]; from: string; to: string }>("/api/desk/money-moving");
+
+  const oppPage = usePaged(opp.data?.items, qs.toString());
+  const riskPage = usePaged(risk.data?.items);
+  const movePage = usePaged(moving.data?.items);
 
   async function run(label: string, f: () => Promise<unknown>) {
     try {
@@ -88,7 +121,7 @@ export default function DeskPage() {
           {opp.error && <p className="text-[12px] text-rose-600" role="alert">{opp.error}</p>}
           {!opp.loading && !opp.error && !opp.data?.items.length && <Empty>No open opportunities match these filters.</Empty>}
           <div className="space-y-3">
-            {opp.data?.items.map((o) => (
+            {oppPage.slice.map((o) => (
               <div key={o.nbaId} className="rounded-xl border border-line px-3 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -103,7 +136,7 @@ export default function DeskPage() {
                 <ul className="mt-1.5 list-disc pl-4 text-[11.5px] text-ink-3">{o.reasons.map((r, i) => <li key={i}>{typeof r === "string" ? r : JSON.stringify(r)}</li>)}</ul>
                 <p className="mt-1 text-[11px] text-ink-4">Checks: {o.gatesPassed} of {o.gatesTotal} passed{o.blocked ? ` · blocked by ${o.gates.filter((g) => !g.passed).map((g) => words(g.name)).join(", ")}` : ""}{o.modelVersion ? ` · ${o.modelVersion}` : ""}</p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  <button className={btn} disabled title="Proposal workflow coming from the decisions module">Open proposal</button>
+                  <Link href={`/workbench/clients/${o.investorId}`} className={btn} title="Open this client's page to prepare the proposal">Open proposal</Link>
                   <button className={btn} onClick={() => run("Snoozed for 7 days.", () => snoozeNba(userId, o.nbaId, snoozeUntil(7)))}>Snooze 7 days</button>
                   <button className={btn} onClick={() => setDismissing(dismissing === o.nbaId ? null : o.nbaId)}>Dismiss</button>
                   <button className={btn} onClick={() => openExplain(o.nbaId)}>Explain</button>
@@ -117,6 +150,7 @@ export default function DeskPage() {
               </div>
             ))}
           </div>
+          <Pager {...oppPage} />
         </Card>
 
         <div className="space-y-4">
@@ -134,7 +168,7 @@ export default function DeskPage() {
             {risk.error && <p className="text-[12px] text-rose-600" role="alert">{risk.error}</p>}
             {!risk.loading && !risk.error && !risk.data?.items.length && <Empty>No retention predictions yet.</Empty>}
             <ol className="space-y-2">
-              {risk.data?.items.slice(0, 12).map((r) => (
+              {riskPage.slice.map((r) => (
                 <li key={r.investorId} className="rounded-lg border border-line px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
                     <Link href={`/workbench/clients/${r.investorId}`} className="text-[12.5px] font-medium text-ink hover:underline">{r.investorName}</Link>
@@ -147,6 +181,7 @@ export default function DeskPage() {
                 </li>
               ))}
             </ol>
+            <Pager {...riskPage} />
             {risk.data?.method && <p className="mt-2 text-[10.5px] text-ink-4">{risk.data.method}</p>}
           </Card>
           <Card>
@@ -155,7 +190,7 @@ export default function DeskPage() {
             {moving.error && <p className="text-[12px] text-rose-600" role="alert">{moving.error}</p>}
             {!moving.loading && !moving.error && !moving.data?.items.length && <Empty>Nothing maturing or idle in the window.</Empty>}
             <ul className="space-y-2">
-              {moving.data?.items.slice(0, 15).map((m) => (
+              {movePage.slice.map((m) => (
                 <li key={m.id} className="flex items-start justify-between gap-2 text-[12px]">
                   <div className="min-w-0">
                     <Chip tone={m.kind === "MATURITY" ? "violet" : m.kind === "IDLE_CASH" ? "amber" : "blue"}>{words(m.kind)}</Chip>{" "}
@@ -166,6 +201,7 @@ export default function DeskPage() {
                 </li>
               ))}
             </ul>
+            <Pager {...movePage} />
             {moving.data && <p className="mt-2 text-[10.5px] text-ink-4">{moving.data.from} to {moving.data.to}</p>}
           </Card>
         </div>
