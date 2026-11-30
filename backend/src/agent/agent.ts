@@ -1,6 +1,5 @@
 // The conversation agent. Gemini plans and calls tools; code runs the tools and enforces access.
 // Without a GEMINI_API_KEY the offline planner drives the same tools, so the product still runs.
-import { GoogleGenAI } from "@google/genai";
 import { config } from "../config.js";
 import type { Principal } from "../auth/principal.js";
 import { q } from "../db/client.js";
@@ -9,6 +8,8 @@ import type { Source } from "../blocks.js";
 import { systemPrompt } from "./prompt.js";
 import { followUpsFor, runTool } from "./run-tool.js";
 import { offlineRun } from "./offline.js";
+import { geminiClient } from "../llm/gemini.js";
+import { recordLlmUsage, tokensFrom } from "../llm/budget.js";
 import type { AgentEvent, ChatTurn } from "./types.js";
 
 const MAX_ROUNDS = 6;
@@ -35,9 +36,9 @@ export async function runAgent(input: AgentInput, emit: (e: AgentEvent) => void)
     return;
   }
 
-  if (!config.geminiKey) return offlineRun(input, ctx, emit);
-
-  const ai = new GoogleGenAI({ apiKey: config.geminiKey });
+  // No key, or the Gemini budget (GEMINI_BUDGET_USD, default $10) is used up: the offline planner answers.
+  const ai = await geminiClient();
+  if (!ai) return offlineRun(input, ctx, emit);
   const contents: any[] = [
     ...(input.history ?? []).slice(-12).map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.text }] })),
     { role: "user", parts: [{ text: input.message }] },
@@ -53,17 +54,21 @@ export async function runAgent(input: AgentInput, emit: (e: AgentEvent) => void)
         config: {
           systemInstruction: systemPrompt(principal, defaultInvestor),
           temperature: 0.2,
+          maxOutputTokens: 2048,
           tools: [{ functionDeclarations: TOOLS.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }],
         },
       });
       const parts: any[] = [];
+      let usage: any = null;
       for await (const chunk of stream) {
+        if (chunk.usageMetadata) usage = chunk.usageMetadata;
         const cp = chunk.candidates?.[0]?.content?.parts ?? [];
         for (const part of cp) {
           parts.push(part);
           if (part.text && !part.thought) emit({ type: "text", delta: part.text });
         }
       }
+      await recordLlmUsage({ model: config.geminiModel, purpose: "chat", ...tokensFrom(usage) });
       const calls = parts.filter((p) => p.functionCall);
       contents.push({ role: "model", parts });
       if (calls.length === 0) break;

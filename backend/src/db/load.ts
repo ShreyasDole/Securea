@@ -101,6 +101,13 @@ export async function loadAll(log: (s: string) => void = console.log) {
 
   await db.exec(fs.readFileSync(new URL("./views.sql", import.meta.url), "utf8"));
   log("  views created");
+
+  // Schema `app` (mutable Twin state) survives the rebuild; re-apply approved Twin edits on top of the fresh CSV data.
+  const { migrate } = await import("./migrate.js");
+  await migrate(log);
+  const { replayAppliedChanges } = await import("../twin/changes.js");
+  const r = await replayAppliedChanges(log);
+  log(`  replayed ${r.applied} approved Twin change(s)${r.skipped ? `, ${r.skipped} skipped` : ""}`);
   return summary;
 }
 

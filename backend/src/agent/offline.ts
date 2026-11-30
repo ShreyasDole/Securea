@@ -2,7 +2,7 @@
 // results from a template. Used when no GEMINI_API_KEY is set (and as a fallback if the model fails).
 import { q } from "../db/client.js";
 import { accessibleInvestors } from "../auth/principal.js";
-import type { ToolCtx } from "../tools/index.js";
+import { OFFLINE_ROUTES, toolByName, type ToolCtx } from "../tools/index.js";
 import type { Source } from "../blocks.js";
 import { inr, pct, plain, longDate } from "../format.js";
 import { followUpsFor, runTool } from "./run-tool.js";
@@ -53,6 +53,9 @@ async function plan(msg: string, sc: Awaited<ReturnType<typeof detectScope>>): P
   if (has(s, "place a trade", "buy ", "sell ", "execute", "transfer money", "move money", "wire")) {
     return [{ name: "propose_action", args: { action: has(s, "transfer", "move money", "wire") ? "MOVE_MONEY" : "PLACE_TRADE" } }];
   }
+  // Module routes (predictions, alerts, approvals, documents, ...) come after the trade/money refusal and before the built-in rules.
+  const route = OFFLINE_ROUTES.find((r) => r.match(s));
+  if (route) return route.plan(s, sc);
   if (has(s, "rebalanc")) {
     const calls: Call[] = [{ name: "check_mandate", args: scope }];
     if (sc.scope_kind === "account") calls.push({ name: "prepare_rebalance", args: { account_id: sc.scope_id } });
@@ -114,8 +117,10 @@ function explain(c: Call, out: any, ctx: ToolCtx): string {
       return d.allowed ? `${d.label} is allowed for your role${d.requiresApproval ? " but needs human approval" : ""}.` : d.note ?? "That is not available.";
     case "prepare_rebalance":
       return d.trades.length ? `I prepared a rebalance proposal for ${d.accountName}: ${d.trades.map((t: any) => `sell ${t.qty.toLocaleString("en-IN")} ${t.symbol}`).join(", ")}. It is a proposal only and needs the portfolio manager's approval. ${d.notes.join(" ")}` : `No automatic proposal: ${d.notes.join(" ") || "no hard breaches to cure."}`;
-    default:
-      return "Done.";
+    default: {
+      const t = toolByName.get(c.name);
+      return t?.explain ? t.explain(d, ctx) : "Done.";
+    }
   }
 }
 

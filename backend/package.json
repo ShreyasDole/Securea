@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "securea-backend",
   "version": "0.1.0",
   "private": true,
@@ -8,7 +8,8 @@
     "start": "tsx src/server.ts",
     "load": "tsx src/db/load.ts",
     "check": "tsc --noEmit",
-    "test": "node --import tsx --test test/answer-key.test.ts"
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "test:unit": "node --import tsx --test \"test/unit/**/*.test.ts\""
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

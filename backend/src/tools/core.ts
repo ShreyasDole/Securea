@@ -15,27 +15,10 @@ import { prepareRebalance } from "../domain/rebalance.js";
 import { inr, longDate, monthLabel, pct, plain } from "../format.js";
 import type { Block, QuickAction, Source } from "../blocks.js";
 
-export interface ToolCtx {
-  principal: Principal;
-  /** The investor selected in the UI, used when the user says "my portfolio". */
-  defaultInvestorId?: string;
-}
+import type { ToolCtx, ToolDef, ToolResult } from "./types.js";
+export type { ToolCtx, ToolDef, ToolResult };
 
-export interface ToolResult {
-  data: unknown;
-  blocks?: Block[];
-  sources?: Source[];
-}
-
-export interface ToolDef {
-  name: string;
-  label: (args: any) => string;
-  description: string;
-  parameters: Record<string, any>;
-  run: (args: any, ctx: ToolCtx) => Promise<ToolResult>;
-}
-
-const SRC = {
+export const SRC = {
   twin: { label: "Financial Twin", detail: "Resolved from connected sources by source priority" } as Source,
   pms: { label: "Orbit PMS", detail: "Positions and transactions (trade-date basis)" } as Source,
   cust: { label: "Trident Custodial Services", detail: "Settled positions and cash (book of record)" } as Source,
@@ -46,12 +29,12 @@ const SRC = {
   mandate: { label: "PMS agreement schedules", detail: "Mandate rules per strategy" } as Source,
 };
 
-const scopeSchema = {
+export const scopeSchema = {
   scope_kind: { type: "string", enum: ["investor", "account", "portfolio", "all"], description: "What the question is about. Omit to use the investor selected in the UI." },
   scope_id: { type: "string", description: "INVxxx, ACCxxx or PFxx. Use search_entities first if you only have a name." },
 };
 
-async function scopeFrom(args: any, ctx: ToolCtx) {
+export async function scopeFrom(args: any, ctx: ToolCtx) {
   let kind = args.scope_kind as ScopeKind | undefined;
   let id = args.scope_id as string | undefined;
   if (!kind) {
@@ -491,7 +474,7 @@ const prepareRebalanceTool: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [
+export const CORE_TOOLS: ToolDef[] = [
   searchEntities,
   getInvestorProfile,
   getPortfolioOverview,
@@ -507,5 +490,4 @@ export const TOOLS: ToolDef[] = [
   prepareRebalanceTool,
 ];
 
-export const toolByName = new Map(TOOLS.map((t) => [t.name, t]));
 export { maskPii, arr };
