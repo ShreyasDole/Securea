@@ -196,10 +196,10 @@ async function portfolioItems(p: Principal): Promise<QueueItem[]> {
 async function eventItems(states: InvestorState[]): Promise<QueueItem[]> {
   const items: QueueItem[] = [];
   for (const s of states) {
-    for (const e of (await listEvents(s.investorId, 6)).filter((x) => x.kind === "MARKET_ALERT" && x.severity !== "low").slice(0, 2)) {
+    for (const e of (await listEvents(s.investorId, 6)).filter((x) => (x.kind === "MARKET_ALERT" || x.kind === "PREDICTIVE_ALERT") && x.severity !== "low").slice(0, 2)) {
       items.push({
         id: `MARKET:${s.investorId}:${e.id}`, kind: "MARKET_ALERT", group: "Portfolio", severity: e.severity, title: e.title, detail: `${s.name}: ${e.detail}`,
-        entity: { type: "INVESTOR", id: s.investorId, name: s.name }, roles: ["ROLE_PM", "ROLE_ANALYST"], href: `/workbench/clients/${s.investorId}`,
+        entity: { type: "INVESTOR", id: s.investorId, name: s.name }, roles: e.kind === "PREDICTIVE_ALERT" ? ["ROLE_RM", "ROLE_PM", "ROLE_ANALYST"] : ["ROLE_PM", "ROLE_ANALYST"], href: `/workbench/clients/${s.investorId}`,
         portfolioId: s.accounts[0]?.portfolioId,
       });
     }

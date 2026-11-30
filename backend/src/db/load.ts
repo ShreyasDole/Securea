@@ -6,7 +6,6 @@ import { parse } from "csv-parse/sync";
 import { config } from "../config.js";
 import { getDb, closeDb } from "./client.js";
 import { migrateDocuments } from "../documents/store.js";
-import { migrateWriteLayer, replayAppliedChanges as replayLocalChanges } from "../documents/write-layer.js";
 
 type Col = { orig: string; name: string; type: "text" | "double precision" | "date" };
 
@@ -117,10 +116,7 @@ export async function loadAll(log: (s: string) => void = console.log) {
   // uploaded documents live in the app schema, which a reload does not touch; this adds the seeded eight if missing
   await migrateDocuments();
   log("  documents ready");
-  // document-driven edits (local write layer) are put back on top of the freshly loaded tables
-  await migrateWriteLayer();
-  const replayed = await replayLocalChanges();
-  log(`  ${replayed} applied change set(s) replayed`);
+  // document and Create Twin edits go through the same write layer, so the replay above already covered them
   return summary;
 }
 

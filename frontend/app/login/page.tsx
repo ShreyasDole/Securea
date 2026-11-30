@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { login } from "@/lib/auth-token";
 import {
   ArrowRight, BarChart3, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, MessageSquareText, ShieldCheck, Sparkles, User, UserPlus,
 } from "lucide-react";
@@ -10,7 +11,9 @@ import { useUser } from "@/lib/user-context";
 import type { ApiUser } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const DEMO_PASSWORD = "demo@123";
+// Demo accounts and password are only shown when the frontend is built with NEXT_PUBLIC_DEMO=1.
+const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
+const DEMO_PASSWORD = DEMO ? "demo@123" : "";
 
 const emailOf = (name: string) => `${name.toLowerCase().replace(/[^a-z\s]/g, "").trim().split(/\s+/).join(".")}@securea.demo`;
 const shortRole = (r: string) =>
@@ -148,20 +151,27 @@ function SignIn({ users, onDone }: { users: ApiUser[]; onDone: (id: string) => v
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const finish = (id: string) => {
+  // One-click demo accounts and the form both go through the real POST /api/auth/login.
+  const finish = (id: string, pw: string = DEMO_PASSWORD) => {
     setBusy(id);
-    window.setTimeout(() => onDone(id), 450);
+    setError(null);
+    login(id, pw)
+      .then((uid) => onDone(uid))
+      .catch((err: Error) => {
+        setBusy(null);
+        setError(err.message);
+      });
   };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     const user = users.find((u) => emailOf(u.full_name) === email.trim().toLowerCase());
-    if (!user || password !== DEMO_PASSWORD) {
-      setError("That email and password don't match a demo account.");
+    if (!email.trim() || !password) {
+      setError("Enter your email and password.");
       return;
     }
-    finish(user.user_id);
+    finish(user ? user.user_id : email.trim(), password);
   };
 
   return (
@@ -211,7 +221,8 @@ function SignIn({ users, onDone }: { users: ApiUser[]; onDone: (id: string) => v
         </button>
       </form>
 
-      <div className="my-5 flex items-center gap-3 text-[10.5px] font-semibold uppercase tracking-wider text-ink-4">
+      {DEMO && (<>
+<div className="my-5 flex items-center gap-3 text-[10.5px] font-semibold uppercase tracking-wider text-ink-4">
         <span className="h-px flex-1 bg-line" /> Demo accounts, one click <span className="h-px flex-1 bg-line" />
       </div>
 
@@ -250,6 +261,7 @@ function SignIn({ users, onDone }: { users: ApiUser[]; onDone: (id: string) => v
         </button>
         , password <code className="rounded bg-brand-50 px-1">{DEMO_PASSWORD}</code>
       </p>
+</>)}
     </div>
   );
 }

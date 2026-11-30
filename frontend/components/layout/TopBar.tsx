@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ChevronDown, LogIn, LogOut } from "lucide-react";
 import { useUser } from "@/lib/user-context";
 import { cn } from "@/lib/utils";
+import { AlertsBell } from "@/components/alerts/AlertsPanel";
 
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
@@ -50,7 +51,10 @@ export default function TopBar() {
           ))}
         </nav>
 
-        <UserMenu />
+        <div className="flex items-center gap-2">
+          <AlertsBell />
+          <UserMenu />
+        </div>
       </div>
     </header>
   );

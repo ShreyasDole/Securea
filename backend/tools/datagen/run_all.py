@@ -3,6 +3,10 @@ import os, sys, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REAL = os.path.join(HERE, "..", "realdata", "build.py")
+if not os.path.exists(os.path.join(HERE, "..", "..", "data", "account_master.csv")):
+    print("== gen_base.py (base investor/platform layer missing)")
+    if subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_base.py")], cwd=HERE).returncode:
+        sys.exit(1)
 print("== realdata/build.py")
 rc = subprocess.run([sys.executable, "-I", REAL], cwd=os.path.dirname(REAL))
 if rc.returncode:

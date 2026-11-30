@@ -8,6 +8,9 @@ import { migrateWriteLayer } from "./documents/write-layer.js";
 import { migrateTwinDrafts } from "./twins/create.js";
 import { config } from "./config.js";
 import { httpErrorHandler } from "./http-errors.js";
+import { authMode, secretCheck, verifyToken } from "./auth/jwt.js";
+import { CLIENT_ROLE, clientPathAllowed } from "./auth/request.js";
+import { AccessDenied } from "./auth/principal.js";
 import { migrate } from "./db/migrate.js";
 import { closeDb } from "./db/client.js";
 import * as core from "./routes/core.js";
@@ -27,10 +30,30 @@ import * as desk from "./routes/desk.js";
 import * as decisions from "./routes/decisions.js";
 import * as recommendations from "./routes/recommendations.js";
 import * as reportSharing from "./routes/report-sharing.js";
+import * as nba from "./routes/nba.js";
+import * as models from "./routes/models.js";
+import * as products from "./routes/products.js";
+import * as presales from "./routes/presales.js";
 
+if (authMode() === "jwt") secretCheck();
+else console.warn("[auth] WARNING: AUTH_MODE=demo. The x-user-id header is trusted as identity and demo passwords may be seeded. Never use this outside local development; set AUTH_MODE=jwt and AUTH_SECRET.");
 const app = Fastify({ logger: { level: "info" } });
 await app.register(cors, { origin: true });
 await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 10 } });
+
+app.addHook("onRequest", async (req) => {
+  // CLIENT logins reach the portal routes only (defence in depth on top of per-route checks).
+  const path = req.url.split("?")[0];
+  const raw = String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim() || String((req.query as any)?.dl ?? "");
+  if (!raw) return;
+  let role: unknown;
+  try {
+    role = verifyToken(raw).role;
+  } catch {
+    return; // invalid tokens are rejected by the route's own principalOf
+  }
+  if (role === CLIENT_ROLE && !clientPathAllowed(path)) throw new AccessDenied("Client logins cannot use this endpoint.");
+});
 
 app.setErrorHandler(httpErrorHandler(app.log));
 
@@ -39,7 +62,7 @@ await migrateDocuments();
 await migrateWriteLayer();
 await migrateTwinDrafts();
 
-for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions, recommendations, reportSharing]) {
+for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions, recommendations, reportSharing, nba, models, products, presales]) {
   await m.register(app);
 }
 

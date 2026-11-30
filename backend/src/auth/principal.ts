@@ -40,6 +40,13 @@ export async function loadPrincipal(userId: string): Promise<Principal> {
     "SELECT scope_type, scope_id, access_level, pii_visible FROM user_permissions WHERE user_id = $1",
     [userId],
   );
+  // An RM also sees every investor they are the assigned RM of (the behaviour/retail book is not in user_permissions).
+  if (u.role_id === "ROLE_RM") {
+    const have = new Set(grants.filter((g) => g.scope_type === "INVESTOR").map((g) => g.scope_id));
+    const pii = grants.some((g) => g.pii_visible === "Y") ? "Y" : "N";
+    const owned = await q<{ investor_id: string }>("SELECT investor_id FROM investor_master WHERE rm_user_id = $1", [userId]);
+    for (const o of owned) if (!have.has(o.investor_id)) grants.push({ scope_type: "INVESTOR", scope_id: o.investor_id, access_level: "READ", pii_visible: pii } as Grant);
+  }
   const capSet = new Set(caps.map((c) => c.capability));
   return {
     userId: u.user_id,

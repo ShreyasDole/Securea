@@ -39,7 +39,7 @@ const KYC_SENSITIVE = new Set(["pan", "date_of_birth", "kyc_verified_date", "kyc
 async function nextTxnId(): Promise<string> {
   const [r] = await q<{ n: number }>(
     `SELECT GREATEST(COALESCE((SELECT MAX(NULLIF(regexp_replace(txn_id, '\\D', '', 'g'), '')::int) FROM transactions), 0),
-                     COALESCE((SELECT MAX(NULLIF(regexp_replace(row->>'txn_id', '\\D', '', 'g'), '')::int) FROM app.local_changes WHERE table_name = 'transactions'), 0)) AS n`,
+                     COALESCE((SELECT MAX(NULLIF(regexp_replace(row->>'txn_id', '\\D', '', 'g'), '')::int) FROM app.changes WHERE table_name = 'transactions'), 0)) AS n`,
   );
   return `TXN${String(r.n + 1).padStart(6, "0")}`;
 }

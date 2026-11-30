@@ -34,8 +34,9 @@ export function registerApprovalRoutes(app: FastifyInstance, principalOf: (req: 
       const done = await decideApproval(p, (req.params as any).id, body.decision, body.note);
       return shape(p, done);
     } catch (e: any) {
-      if (e instanceof MakerCheckerViolation) return reply.code(403).send({ error: e.message, reason: "MAKER_CHECKER" });
+      if (e instanceof MakerCheckerViolation) return reply.code(403).send({ error: e.message, reason: "MAKER_CHECKER", code: "MAKER_CHECKER" });
       if (e instanceof AccessDenied) throw e;
+      if (e?.statusCode === 404) return reply.code(404).send({ error: e.message });
       return reply.code(409).send({ error: e.message });
     }
   });

@@ -1,6 +1,6 @@
 // Twin provenance tools (owner: Yash): where did a value come from, and how has a record changed.
 import type { OfflineRoute, ToolDef } from "./types.js";
-import { assertTwinRecordAccess, parseKey } from "../twin/access.js";
+import { assertTwinRecordAccess, maskHistory, parseKey, scopeLineage } from "../twin/access.js";
 import { historyFor, lineageFor } from "../twin/changes.js";
 
 /** The source system a table is loaded from when no Twin edit has touched the value. */
@@ -38,8 +38,8 @@ const explainSource: ToolDef = {
   async run(args, ctx) {
     const key = parseKey(args.key ?? {});
     await assertTwinRecordAccess(ctx.principal, key);
-    const lineage = await lineageFor(String(args.table), key, args.field);
-    const history = await historyFor(String(args.table), key);
+    const lineage = await scopeLineage(ctx.principal, await lineageFor(String(args.table), key, args.field));
+    const history = await maskHistory(ctx.principal, await historyFor(String(args.table), key));
     const loadedFrom = TABLE_SOURCE[String(args.table)] ?? "Initial data load";
     const latest = lineage[0];
     return {

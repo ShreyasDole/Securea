@@ -152,7 +152,7 @@ export interface Financials {
 export async function financials(symbolIn: string): Promise<Financials | null> {
   const [inst] = await q<any>(
     "SELECT i.symbol, i.issuer_id, s.issuer_name FROM instrument_master i LEFT JOIN issuer_master s ON s.issuer_id = i.issuer_id WHERE upper(i.symbol) = upper($1) OR i.issuer_id = upper($1) OR lower(s.issuer_name) LIKE lower($2) ORDER BY (upper(i.symbol) = upper($1)) DESC LIMIT 1",
-    [symbolIn, `%${symbolIn}%`],
+    [symbolIn, `%${symbolIn.replace(/[\\%_]/g, "\\$&")}%`],
   );
   if (!inst) return null;
   const sym = (await q<{ symbol: string }>("SELECT symbol FROM issuer_financials WHERE issuer_id = $1 LIMIT 1", [inst.issuer_id]))[0]?.symbol ?? inst.symbol;

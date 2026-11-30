@@ -1,5 +1,6 @@
 "use client";
 
+import { authHeaders } from "@/lib/auth-token";
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -7,6 +8,9 @@ import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip,
 import { Activity, ArrowLeft, ArrowRight, Gauge, Globe2, Lock, Minus, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import RecordsTabs from "@/components/workbench/RecordsTabs";
 import Recommendations from "@/components/workbench/Recommendations";
+import PredictionCard from "@/components/predict/PredictionCard";
+import SipOutlook from "@/components/predict/SipOutlook";
+import HealthBadge from "@/components/predict/HealthBadge";
 import { Avatar, Card, CardTitle, Chip, Clamp, Donut, Empty, HealthRing, Meter, Tabs, Tile } from "@/components/workbench/ui";
 import { API_URL } from "@/lib/api";
 import { crore, useApi } from "@/lib/use-api";
@@ -125,7 +129,7 @@ export default function ClientPage() {
     setBusy(market ? "market" : "check");
     setMsg(null);
     try {
-      const res = await fetch(`${API_URL}/api/clients/${id}/refresh${market ? "?market=1" : ""}`, { method: "POST", headers: { "x-user-id": userId } });
+      const res = await fetch(`${API_URL}/api/clients/${id}/refresh${market ? "?market=1" : ""}`, { method: "POST", headers: authHeaders() });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? `Failed (${res.status})`);
       setMsg(market ? "Market read complete." : body.changed ? "Updated: something changed." : "Checked: nothing has changed.");
@@ -197,6 +201,13 @@ export default function ClientPage() {
       </div>
 
       <Tabs tabs={TABS} value={tab} onChange={setTab} counts={{ "Mandate & risk": s.mandate.breach || undefined, "Market & activity": intel.length || undefined } as Partial<Record<Tab, number>>} />
+
+      {/* Predictive layer (UI-07, UI-08, SIP outlook) */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <HealthBadge investorId={s.investorId} />
+        <PredictionCard investorId={s.investorId} />
+        <SipOutlook investorId={s.investorId} />
+      </div>
 
       {tab === "Overview" && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">

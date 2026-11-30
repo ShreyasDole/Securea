@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadUrl } from "@/lib/auth-token";
 // WB-09: the documents behind an investor's Twin: list, preview link, status and lineage.
 import { useRef, useState } from "react";
 import { ChevronDown, ExternalLink, FileText, Loader2, UploadCloud } from "lucide-react";
@@ -104,7 +105,7 @@ export default function DocumentsTab({ investorId, canUpload }: { investorId: st
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><FileText size={17} /></span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <a href={`${API_URL}/api/documents/${d.id}/file?user=${userId}`} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1.5 truncate text-[13px] font-medium text-ink hover:text-brand-700">
+                    <a href="#" onClick={(e) => { e.preventDefault(); const w = window.open("about:blank", "_blank"); downloadUrl(`/api/documents/${d.id}/file`).then((u) => { if (w) w.location.href = u; else window.open(u, "_blank"); }).catch(() => w?.close()); }} className="inline-flex min-w-0 items-center gap-1.5 truncate text-[13px] font-medium text-ink hover:text-brand-700">
                       <span className="truncate">{d.fileName}</span><ExternalLink size={12} className="shrink-0" />
                     </a>
                     <Pill tone={TONE[d.status]}>{d.status.toLowerCase()}</Pill>

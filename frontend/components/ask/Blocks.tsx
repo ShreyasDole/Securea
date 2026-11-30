@@ -12,6 +12,7 @@ import { api, downloadFile } from "@/lib/api";
 import { useUser } from "@/lib/user-context";
 import type { Block } from "@/lib/blocks";
 import DocumentCard from "./DocumentCard";
+import PredictionBlock from "@/components/predict/PredictionBlock";
 
 const PALETTE = ["#1F55E6", "#5C8DFF", "#8DB3FF", "#B9D1FF", "#DCE9FF", "#9AA3B2"];
 
@@ -569,5 +570,6 @@ export default function BlockView({ block }: { block: Block }) {
     case "actions": return <Actions {...block} />;
     case "report": return <Report {...block} />;
     case "draft": return <Draft {...block} />;
+    case "prediction": return <PredictionBlock {...block} />;
   }
 }

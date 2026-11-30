@@ -20,6 +20,10 @@ export const budget = {
     return num(process.env.GEMINI_PRICE_OUTPUT_PER_M, 8.0);
   },
   /** Stop a little before the limit, because one chat turn can make several calls. */
+  /** Google Search grounding is billed per grounded prompt, on top of tokens. */
+  get groundingPerCall() {
+    return num(process.env.GEMINI_GROUNDING_COST_PER_CALL, 0.035);
+  },
   get reserveUsd() {
     return num(process.env.GEMINI_BUDGET_RESERVE_USD, 0.05);
   },
@@ -27,8 +31,8 @@ export const budget = {
 
 let cachedSpend: number | null = null;
 
-export function costOf(inputTokens: number, outputTokens: number): number {
-  return (inputTokens / 1e6) * budget.inputPerM + (outputTokens / 1e6) * budget.outputPerM;
+export function costOf(inputTokens: number, outputTokens: number, groundingCalls = 0): number {
+  return (inputTokens / 1e6) * budget.inputPerM + (outputTokens / 1e6) * budget.outputPerM + Math.max(0, groundingCalls) * budget.groundingPerCall;
 }
 
 export async function llmSpend(): Promise<number> {
@@ -48,10 +52,12 @@ export interface UsageInput {
   purpose: string;
   inputTokens: number;
   outputTokens: number;
+  /** Grounded (Google Search) prompts in this call; each costs GEMINI_GROUNDING_COST_PER_CALL. */
+  groundingCalls?: number;
 }
 
 export async function recordLlmUsage(u: UsageInput): Promise<number> {
-  const cost = costOf(u.inputTokens, u.outputTokens);
+  const cost = costOf(u.inputTokens, u.outputTokens, u.groundingCalls ?? 0);
   await q("INSERT INTO app.llm_usage (model, purpose, input_tokens, output_tokens, cost_usd) VALUES ($1, $2, $3, $4, $5)", [
     u.model,
     u.purpose,
@@ -76,13 +82,13 @@ export async function usageSummary() {
   const [calls] = await q<{ n: number; input: number; output: number }>(
     "SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens),0) AS input, COALESCE(SUM(output_tokens),0) AS output FROM app.llm_usage",
   );
-  const byPurpose = await q("SELECT purpose, COUNT(*) AS calls, SUM(cost_usd) AS cost_usd FROM app.llm_usage GROUP BY 1 ORDER BY 3 DESC");
+  const byPurpose = await q("SELECT purpose, COUNT(*)::int AS calls, SUM(input_tokens)::int AS input_tokens, SUM(output_tokens)::int AS output_tokens, SUM(cost_usd) AS cost_usd FROM app.llm_usage GROUP BY 1 ORDER BY cost_usd DESC");
   return {
     spendUsd: Math.round(spend * 10000) / 10000,
     limitUsd: budget.limitUsd,
     remainingUsd: Math.max(0, Math.round((budget.limitUsd - spend) * 10000) / 10000),
     exhausted: !(await llmAllowed()),
-    prices: { inputPerM: budget.inputPerM, outputPerM: budget.outputPerM },
+    prices: { inputPerM: budget.inputPerM, outputPerM: budget.outputPerM, groundingPerCall: budget.groundingPerCall },
     calls: calls?.n ?? 0,
     inputTokens: calls?.input ?? 0,
     outputTokens: calls?.output ?? 0,

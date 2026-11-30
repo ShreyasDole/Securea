@@ -33,8 +33,12 @@ export async function openReport(p: Principal, id: string): Promise<StoredReport
   if (r.ownerId === p.userId) return r;
   const sc = r.spec.scope;
   try {
-    if (sc?.kind) await resolveScope(p, { kind: sc.kind as ScopeKind, id: sc.id });
-    else if (!can(p, "VIEW_PORTFOLIO_DATA")) throw new AccessDenied("no access");
+    // A non-owner may read a report only if they could generate its scope themselves, or hold the audit capability.
+    // Unscoped ("all accessible accounts") reports were built from the owner's book, so they need VIEW_AUDIT_TRAIL.
+    if (!can(p, "VIEW_AUDIT_TRAIL")) {
+      if (sc?.kind && sc.id) await resolveScope(p, { kind: sc.kind as ScopeKind, id: sc.id });
+      else throw new AccessDenied("no access");
+    }
   } catch {
     throw new AccessDenied(`${p.name} (${p.roleName}) is not authorised to open report ${r.id}.`);
   }

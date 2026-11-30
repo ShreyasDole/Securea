@@ -1,6 +1,6 @@
-// LOCAL STAND-IN for Yash's src/tools/approvals.ts (Y2): list_approvals and check_approval_policy.
+// Approval tools: list_approvals and check_approval_policy (re-exported by ./approvals.ts).
 // Read-only. They read the dataset's approval_requests (seed rows) together with the requests raised through
-// the local write layer. Delete this file when his tools are merged; the tool names are the same.
+// the unified write layer (documents/write-layer.ts).
 import { q } from "../db/client.js";
 import { can, requireCap } from "../auth/principal.js";
 import { getDocument } from "../documents/store.js";

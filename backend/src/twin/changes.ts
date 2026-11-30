@@ -1,10 +1,10 @@
-// The Twin write layer. Every change to Twin data is a change set:
+// The Twin write layer (the ONE write layer: documents, Create Twin, manual and agent edits all come through here).
+// Every change to Twin data is a change set:
 //   proposeChange  -> records the intended edits (with old values) and, if required, an approval request
 //   applyChangeSet -> writes them to the public tables in one transaction and records field lineage
 //   replayAppliedChanges -> re-applies approved edits after `npm run load` rebuilds public from CSVs
-// Nothing else should write to public tables.
-import { randomUUID } from "node:crypto";
-import { getDb, q } from "../db/client.js";
+// Change set ids come from the sequence app.change_set_seq (migration 009). Nothing else should write to public tables.
+import { getDb, q, type Tx } from "../db/client.js";
 import type { Principal } from "../auth/principal.js";
 import { AccessDenied } from "../auth/principal.js";
 import { recordActivity, recordAudit } from "../audit/index.js";
@@ -34,6 +34,13 @@ export interface ProposeInput {
   approvalAction?: string;
   /** Extra data stored on the approval request. */
   approvalPayload?: Record<string, unknown>;
+  /** Approval subject (defaults to the change set itself). */
+  subjectType?: string;
+  subjectId?: string;
+  /** Overrides the policy's approver roles. */
+  requiredApproverRoles?: string[];
+  /** Document the change came from (defaults to sourceRef for DOCUMENT sources). */
+  linkedDocId?: string;
 }
 
 export interface LineageRow {
@@ -50,7 +57,7 @@ export interface LineageRow {
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 
 function ident(name: string): string {
-  if (!IDENT.test(name)) throw new Error(`Invalid identifier: ${name}`);
+  if (!IDENT.test(name)) throw Object.assign(new Error(`Invalid identifier: ${name}`), { statusCode: 400 });
   return `"${name}"`;
 }
 
@@ -59,7 +66,7 @@ async function columnsOf(table: string): Promise<Set<string>> {
     "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
     [table],
   );
-  if (rows.length === 0) throw new Error(`Unknown Twin table: ${table}`);
+  if (rows.length === 0) throw Object.assign(new Error(`Unknown Twin table: ${table}`), { statusCode: 400 });
   return new Set(rows.map((r) => r.column_name));
 }
 
@@ -102,9 +109,10 @@ export async function proposeChange(p: Principal, input: ProposeInput): Promise<
     resolved.push({ c, old: c.op === "UPDATE" ? row![c.field!] : c.op === "DELETE" ? row : null });
   }
 
-  const id = `CS-${randomUUID().slice(0, 8).toUpperCase()}`;
   const db = await getDb();
-  await db.transaction(async (tx) => {
+  const id = await db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ id: string }>("SELECT 'CS-' || lpad(nextval('app.change_set_seq')::text, 6, '0') AS id");
+    const id = rows[0].id;
     await tx.query(
       "INSERT INTO app.change_sets (id, title, source_type, source_ref, status, created_by) VALUES ($1, $2, $3, $4, 'PROPOSED', $5)",
       [id, input.title, input.sourceType, input.sourceRef ?? null, p.userId],
@@ -115,6 +123,7 @@ export async function proposeChange(p: Principal, input: ProposeInput): Promise<
         [id, c.op, c.table, JSON.stringify(c.key), c.field ?? null, JSON.stringify(old ?? null), JSON.stringify(c.newValue ?? null), c.row ? JSON.stringify(c.row) : null],
       );
     }
+    return id;
   });
 
   let approvalRequestId: string | undefined;
@@ -122,10 +131,12 @@ export async function proposeChange(p: Principal, input: ProposeInput): Promise<
     const { requestApproval } = await import("../approvals/index.js");
     approvalRequestId = await requestApproval(p, {
       actionType: input.approvalAction,
-      subjectType: "CHANGE_SET",
-      subjectId: id,
+      subjectType: input.subjectType ?? "CHANGE_SET",
+      subjectId: input.subjectId ?? id,
       payload: { title: input.title, sourceType: input.sourceType, sourceRef: input.sourceRef, changes: input.changes.length, ...(input.approvalPayload ?? {}) },
       changeSetId: id,
+      linkedDocId: input.linkedDocId ?? (input.sourceType === "DOCUMENT" ? input.sourceRef : undefined),
+      requiredApproverRoles: input.requiredApproverRoles,
     });
     await q("UPDATE app.change_sets SET approval_request_id = $1 WHERE id = $2", [approvalRequestId, id]);
   }
@@ -141,8 +152,6 @@ export async function proposeChange(p: Principal, input: ProposeInput): Promise<
   });
   return { changeSetId: id, approvalRequestId };
 }
-
-type Tx = { query: (sql: string, params?: any[]) => Promise<any> };
 
 async function writeChange(tx: Tx, c: { op: ChangeOp; table_name: string; key: Record<string, string>; field: string | null; new_value: unknown; row: Record<string, unknown> | null }) {
   const t = `public.${ident(c.table_name)}`;
@@ -173,33 +182,54 @@ interface StoredChange {
   row: Record<string, unknown> | null;
 }
 
-/** Applies an approved (or approval-free) change set. Called by the approvals module or directly when no approval is needed. */
-export async function applyChangeSet(p: Principal, changeSetId: string): Promise<void> {
-  const [cs] = await q<any>("SELECT * FROM app.change_sets WHERE id = $1", [changeSetId]);
+/**
+ * Applies a change set inside the caller's transaction. The change set row is locked (FOR UPDATE) and its status
+ * checked under the lock, so a set is applied exactly once even when two callers race. Returns false when it was
+ * already applied. `approved: true` is passed by the approvals module, which holds the approval request's lock.
+ */
+export async function applyChangeSetTx(tx: Tx, p: Principal, changeSetId: string, opts: { approved?: boolean } = {}): Promise<boolean> {
+  const { rows } = await tx.query<any>("SELECT * FROM app.change_sets WHERE id = $1 FOR UPDATE", [changeSetId]);
+  const cs = rows[0];
   if (!cs) throw new Error(`No change set ${changeSetId}`);
-  if (cs.status === "APPLIED") return;
+  if (cs.status === "APPLIED") return false;
   if (cs.status === "REJECTED") throw new Error(`Change set ${changeSetId} was rejected`);
-  if (cs.approval_request_id && cs.status !== "APPROVED") {
+  if (cs.approval_request_id && cs.status !== "APPROVED" && !opts.approved) {
     throw new AccessDenied(`Change set ${changeSetId} is waiting for approval ${cs.approval_request_id}`);
   }
-  const changes = await q<StoredChange>("SELECT op, table_name, key, field, new_value, row FROM app.changes WHERE change_set_id = $1 ORDER BY id", [changeSetId]);
-  const db = await getDb();
-  await db.transaction(async (tx) => {
-    for (const c of changes) {
-      const n = await writeChange(tx, c);
-      if (n === 0) throw new Error(`Change to ${c.table_name} ${JSON.stringify(c.key)} matched no row; the Twin changed since it was proposed`);
-      const fields: [string, unknown][] = c.op === "UPDATE" ? [[c.field!, c.new_value]] : c.op === "INSERT" ? Object.entries(c.row ?? {}) : [];
-      for (const [field, value] of fields) {
-        await tx.query(
-          "INSERT INTO app.field_lineage (table_name, key, field, value, source_type, source_ref, change_set_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-          [c.table_name, JSON.stringify(c.key), field, JSON.stringify(value ?? null), cs.source_type, cs.source_ref, changeSetId],
-        );
-      }
+  const changes = (await tx.query<StoredChange>("SELECT op, table_name, key, field, new_value, row FROM app.changes WHERE change_set_id = $1 ORDER BY id", [changeSetId])).rows;
+  for (const c of changes) {
+    const n = await writeChange(tx, c);
+    if (n === 0) throw new Error(`Change to ${c.table_name} ${JSON.stringify(c.key)} matched no row; the Twin changed since it was proposed`);
+    const fields: [string, unknown][] = c.op === "UPDATE" ? [[c.field!, c.new_value]] : c.op === "INSERT" ? Object.entries(c.row ?? {}) : [];
+    for (const [field, value] of fields) {
+      await tx.query(
+        "INSERT INTO app.field_lineage (table_name, key, field, value, source_type, source_ref, change_set_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        [c.table_name, JSON.stringify(c.key), field, JSON.stringify(value ?? null), cs.source_type, cs.source_ref, changeSetId],
+      );
     }
-    await tx.query("UPDATE app.change_sets SET status = 'APPLIED', applied_at = now() WHERE id = $1", [changeSetId]);
-  });
-  await recordAudit(p, { action: "APPLY_TWIN_CHANGE", entityType: "CHANGE_SET", entityId: changeSetId, outcome: "ALLOWED", reason: cs.title });
-  await recordActivity({ actorType: "USER", actorUserId: p.userId, activityType: "TWIN_CHANGE_APPLIED", entityType: "CHANGE_SET", entityId: changeSetId, summary: `${cs.title} applied to the Twin` });
+  }
+  // clock_timestamp(), not now(): replay order must follow the real order of applies, even within one transaction
+  await tx.query("UPDATE app.change_sets SET status = 'APPLIED', applied_at = clock_timestamp(), applied_seq = nextval('app.change_set_apply_seq') WHERE id = $1", [changeSetId]);
+  await tx.query(
+    "INSERT INTO app.audit_events (user_id, role_id, action, entity_type, entity_id, outcome, reason) VALUES ($1, $2, 'APPLY_TWIN_CHANGE', 'CHANGE_SET', $3, 'ALLOWED', $4)",
+    [p.userId, p.role, changeSetId, cs.title],
+  );
+  await tx.query(
+    "INSERT INTO app.activity_events (actor_type, actor_user_id, activity_type, entity_type, entity_id, summary) VALUES ('USER', $1, 'TWIN_CHANGE_APPLIED', 'CHANGE_SET', $2, $3)",
+    [p.userId, changeSetId, `${cs.title} applied to the Twin`],
+  );
+  return true;
+}
+
+/** Applies an approved (or approval-free) change set in its own transaction. */
+export async function applyChangeSet(p: Principal, changeSetId: string): Promise<void> {
+  const db = await getDb();
+  await db.transaction((tx) => applyChangeSetTx(tx, p, changeSetId));
+}
+
+/** Marks a change set rejected inside the caller's transaction. */
+export async function rejectChangeSetTx(tx: Tx, changeSetId: string): Promise<void> {
+  await tx.query("UPDATE app.change_sets SET status = 'REJECTED' WHERE id = $1 AND status <> 'APPLIED'", [changeSetId]);
 }
 
 /** Marks a change set rejected (called by the approvals module). */
@@ -207,14 +237,14 @@ export async function rejectChangeSet(changeSetId: string): Promise<void> {
   await q("UPDATE app.change_sets SET status = 'REJECTED' WHERE id = $1 AND status <> 'APPLIED'", [changeSetId]);
 }
 
-/** Marks a change set approved without applying it (the approvals module applies right after). */
+/** Marks a change set approved without applying it. */
 export async function markApproved(changeSetId: string): Promise<void> {
   await q("UPDATE app.change_sets SET status = 'APPROVED' WHERE id = $1 AND status = 'PROPOSED'", [changeSetId]);
 }
 
-/** Re-applies every APPLIED change set in order. Run after `npm run load` rebuilds public. */
+/** Re-applies every APPLIED change set in true applied_at order (across all sources). Run after `npm run load` rebuilds public. */
 export async function replayAppliedChanges(log: (s: string) => void = () => {}): Promise<{ applied: number; skipped: number }> {
-  const sets = await q<{ id: string }>("SELECT id FROM app.change_sets WHERE status = 'APPLIED' ORDER BY applied_at, id");
+  const sets = await q<{ id: string }>("SELECT id FROM app.change_sets WHERE status = 'APPLIED' ORDER BY applied_seq NULLS LAST, applied_at, id");
   let applied = 0;
   let skipped = 0;
   const db = await getDb();
@@ -248,6 +278,15 @@ export async function lineageFor(table: string, key: Record<string, string>, fie
     [table, field ?? null],
   );
   return rows.filter((r) => keyMatches(r.key, key));
+}
+
+/** Every value a source (a document, a Create Twin draft) wrote to the Twin, oldest first. */
+export async function lineageForSource(sourceType: string, sourceRef: string): Promise<LineageRow[]> {
+  return q<LineageRow>(
+    `SELECT table_name, key, field, value, source_type, source_ref, change_set_id, recorded_at::text AS recorded_at
+     FROM app.field_lineage WHERE source_type = $1 AND source_ref = $2 ORDER BY recorded_at, id`,
+    [sourceType, sourceRef],
+  );
 }
 
 export interface HistoryEntry {

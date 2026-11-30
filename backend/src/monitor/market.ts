@@ -146,7 +146,7 @@ Never invent news. If nothing relevant is found return [].`;
 ${prompt}` : prompt }] }],
         config: { tools: [{ googleSearch: {} }], temperature: 0.1, maxOutputTokens: 12000 },
       });
-      await recordLlmUsage({ model: config.geminiModel, purpose: "market_intel", ...tokensFrom(res.usageMetadata) });
+      await recordLlmUsage({ model: config.geminiModel, purpose: "market_intel", ...tokensFrom(res.usageMetadata), groundingCalls: 1 });
       const chunks = res.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
       sources = chunks.filter((c) => c.web?.uri).map((c) => ({ title: c.web!.title ?? new URL(c.web!.uri!).hostname, url: c.web!.uri! }));
     }

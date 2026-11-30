@@ -54,11 +54,16 @@ export function registerDocumentRoutes(app: FastifyInstance, principalOf: (req: 
         results.push({ fileName: name, error: "The file is empty." });
         continue;
       }
+      const isPdf = /\.pdf$/i.test(name);
+      const magicOk = isPdf ? bytes.subarray(0, 4).toString("latin1") === "%PDF" : bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+      if (!magicOk) {
+        results.push({ fileName: name, error: "The file content does not match its extension." });
+        continue;
+      }
       try {
         const { doc, duplicate } = await ingestDocument({
           fileName: name,
           bytes: new Uint8Array(bytes),
-          mime: part.mimetype,
           uploadedBy: p.userId,
           // a file about an investor the uploader does not cover is refused before anything is stored
           authorize: async (investorId) => {
@@ -152,8 +157,9 @@ export function registerDocumentRoutes(app: FastifyInstance, principalOf: (req: 
     const bytes = documentBytes(doc);
     if (!bytes) return reply.code(404).send({ error: "The stored file is missing." });
     return reply
-      .header("Content-Type", doc.mime)
-      .header("Content-Disposition", `inline; filename="${doc.fileName.replace(/"/g, "")}"`)
+      .header("Content-Type", /\.pdf$/i.test(doc.fileName) ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+      .header("Content-Disposition", `attachment; filename="${doc.fileName.replace(/[^A-Za-z0-9._ -]/g, "_")}"`)
+      .header("Content-Security-Policy", "sandbox")
       .header("X-Content-Type-Options", "nosniff")
       .send(Buffer.from(bytes));
   });

@@ -14,7 +14,7 @@ import VoiceOverlay from "./VoiceOverlay";
 import HistoryDrawer from "./HistoryDrawer";
 import { suggestionsFor } from "./suggestions";
 import { uploadDocument } from "@/lib/api-write";
-import { API_URL, streamChat, type AgentEvent } from "@/lib/api";
+import { API_URL, api, apiSend, streamChat, type AgentEvent, type StoredMessage } from "@/lib/api";
 import { useUser } from "@/lib/user-context";
 import type { Block, Source } from "@/lib/blocks";
 import { cn, uid } from "@/lib/utils";
@@ -31,6 +31,10 @@ interface Msg {
   status: "streaming" | "done" | "error";
   engine?: string;
   error?: string;
+  /** Id of the stored message (app.messages), once the server has persisted it. */
+  serverId?: number;
+  feedback?: number | null;
+  remembered?: boolean;
 }
 
 /** A file the user picked: uploaded as soon as it is chosen, so the message can carry the stored document's id. */
@@ -47,6 +51,8 @@ interface Attachment {
 export default function AskExperience() {
   const { userId, me, error } = useUser();
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  // The persisted conversation this thread belongs to; the server creates one on the first turn.
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -62,6 +68,7 @@ export default function AskExperience() {
   useEffect(() => {
     abortRef.current?.abort();
     setMsgs([]);
+    setConversationId(null);
   }, [userId]);
 
   // No client is "selected": it is a normal conversation. The assistant works from what this user can see, or from whoever the question names.
@@ -100,9 +107,6 @@ export default function AskExperience() {
       const sent = ready.map((a) => ({ name: a.name, docId: a.docId }));
       const query = text || (sent.length > 1 ? "Review these documents" : "Review this document");
       const id = uid();
-      const history = msgs
-        .filter((m) => m.role !== "note" && m.text)
-        .map((m) => ({ role: m.role as "user" | "assistant", text: m.text }));
 
       setMsgs((all) => [
         ...all,
@@ -117,6 +121,7 @@ export default function AskExperience() {
       const ctl = new AbortController();
       abortRef.current = ctl;
       const onEvent = (e: AgentEvent) => {
+        if (e.type === "conversation") setConversationId(e.id);
         patch(id, (m) => {
           switch (e.type) {
             case "step": return { ...m, steps: [...m.steps, e.text] };
@@ -126,19 +131,31 @@ export default function AskExperience() {
             case "followups": return { ...m, followUps: e.items };
             case "error": return { ...m, error: e.message };
             case "done": return { ...m, status: "done", engine: e.engine };
+            case "message": return { ...m, serverId: e.id };
+            default: return m;
           }
         });
       };
       try {
-        await streamChat({ userId, message: query, documentIds: sent.map((a) => a.docId!).filter(Boolean), history }, onEvent, ctl.signal);
+        await streamChat({ userId, message: query, documentIds: sent.map((a) => a.docId!).filter(Boolean), conversationId: conversationId ?? undefined }, onEvent, ctl.signal);
         patch(id, (m) => (m.status === "streaming" ? { ...m, status: "done" } : m));
       } catch (e: any) {
         if (e.name === "AbortError") return;
         patch(id, (m) => ({ ...m, status: "error", error: e.message || "Could not reach the SECUREA backend." }));
       }
     },
-    [input, ready, uploading, busy, msgs, userId, patch],
+    [input, ready, uploading, busy, userId, conversationId, patch],
   );
+
+  // UI-27: suggested questions from the user's open alerts and next-best actions; the static chips are the fallback.
+  const [suggested, setSuggested] = useState<string[]>([]);
+  useEffect(() => {
+    if (!ready) return;
+    api<{ suggestions: string[] }>("/api/ask/suggestions", userId).then((r) => setSuggested(r.suggestions ?? [])).catch(() => setSuggested([]));
+  }, [ready, userId]);
+  const chips = suggested.length
+    ? [...suggested.slice(0, 3).map((label, i) => ({ ...suggest.items[i % 3], label })), suggest.items[3]]
+    : suggest.items;
 
   const chooseChip = (label: string) => {
     if (label === "Upload a statement") {
@@ -164,9 +181,38 @@ export default function AskExperience() {
   const newConversation = () => {
     abortRef.current?.abort();
     setMsgs([]);
+    setConversationId(null);
     setInput("");
     setPicked(null);
     setAttachments([]);
+  };
+
+  /** Restores a stored conversation in full (text, blocks, sources, feedback) from the API. */
+  const openConversation = async (id: string) => {
+    abortRef.current?.abort();
+    try {
+      const { conversation, messages } = await api<{ conversation: { id: string; investor_id: string | null }; messages: StoredMessage[] }>(`/api/conversations/${encodeURIComponent(id)}`, userId);
+      setConversationId(conversation.id);
+      setMsgs(messages.map((m): Msg => ({ id: uid(), serverId: m.id, role: m.role, text: m.text, steps: [], blocks: m.blocks ?? [], sources: m.sources ?? [], followUps: [], status: "done", engine: m.engine ?? undefined, feedback: m.feedback })));
+    } catch (e: any) {
+      setMsgs([{ id: uid(), role: "note", text: `Could not open that conversation: ${e.message}`, steps: [], blocks: [], sources: [], followUps: [], status: "done" }]);
+    }
+  };
+
+  /** Thumbs up/down on a stored answer; clicking the same thumb again clears it. */
+  const rate = async (m: Msg, value: 1 | -1) => {
+    if (!conversationId || m.serverId == null) return;
+    const next = m.feedback === value ? null : value;
+    patch(m.id, (x) => ({ ...x, feedback: next }));
+    await apiSend(`/api/conversations/${encodeURIComponent(conversationId)}/messages/${m.serverId}/feedback`, userId, "POST", { value: next }).catch(() => patch(m.id, (x) => ({ ...x, feedback: m.feedback })));
+  };
+
+  /** "Remember this": stores the answer as user-provided context for later answers. */
+  const rememberMsg = async (m: Msg) => {
+    if (!conversationId || m.serverId == null || m.remembered) return;
+    await apiSend(`/api/conversations/${encodeURIComponent(conversationId)}/messages/${m.serverId}/remember`, userId, "POST", {})
+      .then(() => patch(m.id, (x) => ({ ...x, remembered: true })))
+      .catch(() => {});
   };
 
   const last = [...msgs].reverse().find((m) => m.role === "assistant");
@@ -236,7 +282,7 @@ export default function AskExperience() {
               </p>
             )}
             {mayAsk && <div className="mt-4 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Suggested prompts">
-              {suggest.items.map(({ label, icon: Icon, tint }) => (
+              {chips.map(({ label, icon: Icon, tint }) => (
                 <button
                   key={label}
                   onClick={() => chooseChip(label)}
@@ -257,7 +303,7 @@ export default function AskExperience() {
           <div className="scroll-thin flex-1 overflow-y-auto px-6 pb-4" aria-live="polite">
             <div className="mx-auto max-w-[680px] space-y-6 pt-3">
               {msgs.map((m) => (
-                <MessageView key={m.id} m={m} />
+                <MessageView key={m.id} m={m} onRate={(v) => rate(m, v)} onRemember={() => rememberMsg(m)} />
               ))}
               {followUps.length > 0 && !busy && (
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-wrap gap-2 pl-11">
@@ -311,7 +357,7 @@ export default function AskExperience() {
                 ref={inputRef}
                 value={input}
                 onChange={(e) => { setInput(e.target.value); setPicked(null); }}
-                placeholder={started ? "Ask a follow-up…" : "Ask me anything…"}
+                placeholder={started ? "Ask a follow-upâ€¦" : "Ask me anythingâ€¦"}
                 aria-label="Ask SECUREA"
                 className="min-w-0 flex-1 bg-transparent px-2 text-[13.5px] text-ink outline-none placeholder:text-ink-4"
               />
@@ -347,7 +393,9 @@ export default function AskExperience() {
       <HistoryDrawer
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        onPick={(title) => { setHistoryOpen(false); newConversation(); setTimeout(() => send(title), 60); }}
+        onPick={(id) => { setHistoryOpen(false); openConversation(id); }}
+        userId={userId}
+        activeId={conversationId}
         onNew={() => { setHistoryOpen(false); newConversation(); }}
       />
     </div>
@@ -362,7 +410,7 @@ function IconBtn({ label, onClick, children, className }: { label: string; onCli
   );
 }
 
-function MessageView({ m }: { m: Msg }) {
+function MessageView({ m, onRate, onRemember }: { m: Msg; onRate: (v: 1 | -1) => void; onRemember: () => void }) {
   const [showSources, setShowSources] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -393,7 +441,7 @@ function MessageView({ m }: { m: Msg }) {
         <Orb size={14} state={streaming ? "thinking" : "idle"} className="!h-8 !w-8" />
       </div>
       <div className="min-w-0 flex-1 space-y-3">
-        {streaming && m.steps.length === 0 && <p className="flex items-center gap-2 text-[12px] text-brand-600"><span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />Thinking…</p>}
+        {streaming && m.steps.length === 0 && <p className="flex items-center gap-2 text-[12px] text-brand-600"><span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />Thinkingâ€¦</p>}
         {m.steps.length > 0 &&
           (streaming ? (
             <ul className="space-y-1" aria-label="Progress">
@@ -408,7 +456,7 @@ function MessageView({ m }: { m: Msg }) {
               })}
             </ul>
           ) : (
-            <p className="text-[11px] text-ink-3">{m.steps.length} step{m.steps.length > 1 ? "s" : ""} · {m.steps.join(" → ")}</p>
+            <p className="text-[11px] text-ink-3">{m.steps.length} step{m.steps.length > 1 ? "s" : ""} Â· {m.steps.join(" â†’ ")}</p>
           ))}
 
         {m.blocks.map((b, i) => (
@@ -442,8 +490,13 @@ function MessageView({ m }: { m: Msg }) {
                 >
                   {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
                 </button>
-                <button aria-label="Helpful" className="focus-ring grid h-7 w-7 place-items-center rounded-full hover:bg-canvas"><ThumbsUp size={14} /></button>
-                <button aria-label="Not helpful" className="focus-ring grid h-7 w-7 place-items-center rounded-full hover:bg-canvas"><ThumbsDown size={14} /></button>
+                {m.serverId != null && (
+                  <button aria-label="Remember this" title="Remember this for future answers" onClick={onRemember} disabled={m.remembered} className="focus-ring rounded-full px-2 py-1 hover:bg-canvas disabled:text-emerald-600">
+                    {m.remembered ? "Remembered" : "Remember this"}
+                  </button>
+                )}
+                <button aria-label="Helpful" aria-pressed={m.feedback === 1} disabled={m.serverId == null} onClick={() => onRate(1)} className={cn("focus-ring grid h-7 w-7 place-items-center rounded-full hover:bg-canvas", m.feedback === 1 && "text-emerald-600")}><ThumbsUp size={14} /></button>
+                <button aria-label="Not helpful" aria-pressed={m.feedback === -1} disabled={m.serverId == null} onClick={() => onRate(-1)} className={cn("focus-ring grid h-7 w-7 place-items-center rounded-full hover:bg-canvas", m.feedback === -1 && "text-rose-600")}><ThumbsDown size={14} /></button>
               </span>
             </div>
             <AnimatePresence>

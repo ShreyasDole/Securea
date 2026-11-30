@@ -11,7 +11,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json tsconfig.json ./
 COPY src ./src
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
-RUN chmod +x docker-entrypoint.sh && mkdir -p /app/.uploads && chown -R node:node /app
+# strip CRLF in case the script was checked out on Windows (otherwise: "exec ./docker-entrypoint.sh: no such file or directory")
+RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh && mkdir -p /app/.uploads && chown -R node:node /app
 # data/ (the CSV dataset) is mounted at /app/data by docker-compose; uploads persist in a volume
 USER node
 EXPOSE 4000

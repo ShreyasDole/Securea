@@ -2,7 +2,7 @@
 import type { FastifyInstance } from "fastify";
 import { q } from "../db/client.js";
 import { AccessDenied, accessibleAccounts, accessibleInvestors, can } from "../auth/principal.js";
-import { principalOf } from "../auth/request.js";
+import { principalOf, requireStaff } from "../auth/request.js";
 import { scopedFindings } from "../domain/quality.js";
 import { investorProfile } from "../domain/investor.js";
 import { overview } from "../domain/portfolio.js";
@@ -20,6 +20,7 @@ function paging(query: any): { limit: number; before: string | null } {
 export async function register(app: FastifyInstance) {
   app.get("/api/workbench/summary", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     const asOf = await latestDate();
     const accounts = await accessibleAccounts(p);
     const investors = await accessibleInvestors(p);
@@ -39,6 +40,7 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/workbench/investors", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     const ids = await accessibleInvestors(p);
     return q(
       `SELECT i.investor_id, i.investor_name, i.investor_classification, i.kyc_status, i.rm_user_id,
@@ -50,6 +52,7 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/workbench/investors/:id", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     const id = (req.params as any).id as string;
     const ok = await accessibleInvestors(p);
     if (!ok.includes(id)) throw new AccessDenied(`Not authorised to access investor ${id}.`);
@@ -58,25 +61,41 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/workbench/findings", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     if (!can(p, "VIEW_PORTFOLIO_DATA")) throw new AccessDenied("Not authorised to view Twin health.");
     const cat = (req.query as any).category as string | undefined;
     const all = await scopedFindings(await accessibleAccounts(p), await accessibleInvestors(p));
     return cat ? all.filter((f) => f.category === cat) : all;
   });
 
-  app.get("/api/workbench/connections", async () =>
-    q(
+  const staffRead = async (req: any) => {
+    const p = await principalOf(req);
+    requireStaff(p);
+    if (!can(p, "VIEW_PORTFOLIO_DATA") && !can(p, "UPLOAD_DATA")) throw new AccessDenied("Not authorised.");
+    return p;
+  };
+
+  app.get("/api/workbench/connections", async (req) => {
+    await staffRead(req);
+    return q(
       `SELECT s.source_id, s.source_name, s.source_type, s.data_provided, s.sync_frequency, s.delivery_format, s.status,
               (SELECT COUNT(*) FROM source_priority sp WHERE sp.source_id = s.source_id) AS priority_slots
        FROM source_systems s ORDER BY 1`,
-    ),
-  );
+    );
+  });
 
-  app.get("/api/workbench/source-priority", async () => q("SELECT * FROM source_priority ORDER BY data_domain, priority_rank"));
+  app.get("/api/workbench/source-priority", async (req) => {
+    await staffRead(req);
+    return q("SELECT * FROM source_priority ORDER BY data_domain, priority_rank");
+  });
 
-  app.get("/api/workbench/field-mappings", async () => q("SELECT * FROM field_mappings ORDER BY mapping_id"));
+  app.get("/api/workbench/field-mappings", async (req) => {
+    await staffRead(req);
+    return q("SELECT * FROM field_mappings ORDER BY mapping_id");
+  });
 
-  app.get("/api/workbench/sync", async () => {
+  app.get("/api/workbench/sync", async (req) => {
+    await staffRead(req);
     const latest = await q(
       `SELECT DISTINCT ON (source_id) source_id, run_id, status, started_at, ended_at, file_name, rows_received, rows_loaded, rows_rejected, error_message
        FROM sync_runs ORDER BY source_id, started_at DESC`,
@@ -92,9 +111,13 @@ export async function register(app: FastifyInstance) {
   // Seeded CSV rows plus everything SECUREA has recorded since (schema app).
   app.get("/api/workbench/activity", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     if (!can(p, "VIEW_PORTFOLIO_DATA") && !can(p, "VIEW_AUDIT_TRAIL")) throw new AccessDenied("Not authorised to view activity.");
     const type = (req.query as any).type as string | undefined;
     const { limit, before } = paging(req.query);
+    // Firm-wide feed needs VIEW_AUDIT_TRAIL; everyone else sees their own actions and events on investors they can access.
+    const wide = can(p, "VIEW_AUDIT_TRAIL");
+    const mine = wide ? [] : await accessibleInvestors(p);
     return q(
       `SELECT a.activity_id, a.ts::text AS ts, a.actor_type, COALESCE(u.full_name, 'SECUREA system') AS actor, a.activity_type, a.entity_type, a.entity_id, a.summary
        FROM (
@@ -103,25 +126,32 @@ export async function register(app: FastifyInstance) {
          SELECT activity_id, ts, actor_type, actor_user_id, activity_type, entity_type, entity_id, summary FROM app.activity_events
        ) a LEFT JOIN users u ON u.user_id = a.actor_user_id
        WHERE ($1::text IS NULL OR a.activity_type LIKE $1 || '%') AND ($2::timestamptz IS NULL OR a.ts < $2::timestamptz)
+         AND ($4::boolean OR a.actor_user_id = $5 OR (a.entity_type = 'INVESTOR' AND a.entity_id = ANY($6::text[])))
        ORDER BY a.ts DESC LIMIT $3`,
-      [type ?? null, before, limit],
+      [type ?? null, before, limit, wide, p.userId, mine],
     );
   });
 
   app.get("/api/workbench/approvals", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     if (!can(p, "VIEW_PORTFOLIO_DATA") && !can(p, "VIEW_AUDIT_TRAIL")) throw new AccessDenied("Not authorised to view approvals.");
-    const rows = await q(
+    requireStaff(p);
+    const wide = can(p, "VIEW_AUDIT_TRAIL") || can(p, "APPROVE_REQUESTS");
+    const rows = (await q(
       `SELECT r.request_id, r.action_type, r.subject_type, r.subject_id, r.status, r.requested_at, r.decided_at, r.decision_note, r.sla_hours, r.sla_breached, r.maker_checker_ok,
               COALESCE(u.full_name, r.requested_by) AS requested_by
        FROM approval_requests r LEFT JOIN users u ON u.user_id = r.requested_by ORDER BY r.requested_at DESC`,
-    );
-    const counts = await q("SELECT status, COUNT(*) AS n FROM approval_requests GROUP BY 1");
+    )).filter((r: any) => wide || r.requested_by === p.userId || r.requested_by === p.name);
+    const tally = new Map<string, number>();
+    for (const r of rows as any[]) tally.set(r.status, (tally.get(r.status) ?? 0) + 1);
+    const counts = [...tally].map(([status, n]) => ({ status, n }));
     return { counts, rows };
   });
 
   app.get("/api/workbench/audit", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     if (!can(p, "VIEW_AUDIT_TRAIL")) throw new AccessDenied("The audit trail is visible to Compliance, Operations and Admin only.");
     const { limit, before } = paging(req.query);
     return q(
@@ -139,6 +169,7 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/workbench/investors/:id/portfolio", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     const id = (req.params as any).id as string;
     const s = await resolveScope(p, { kind: "investor", id });
     const o = await overview(s.accountIds);
@@ -147,6 +178,7 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/workbench/investors/:id/timeline", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     const id = (req.params as any).id as string;
     const ok = await accessibleInvestors(p);
     if (!ok.includes(id)) throw new AccessDenied(`Not authorised to access investor ${id}.`);
@@ -167,6 +199,7 @@ export async function register(app: FastifyInstance) {
 
   app.get("/api/workbench/investors/:id/graph", async (req) => {
     const p = await principalOf(req);
+    requireStaff(p);
     const id = (req.params as any).id as string;
     const ok = await accessibleInvestors(p);
     if (!ok.includes(id)) throw new AccessDenied(`Not authorised to access investor ${id}.`);

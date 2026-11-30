@@ -83,7 +83,7 @@ let timer: NodeJS.Timeout | null = null;
 let busy = false;
 
 export function startScheduler(log: (s: string) => void = () => {}) {
-  if (timer || process.env.REPORT_SCHEDULER === "off") return;
+  if (timer || process.env.REPORT_SCHEDULER !== "on") return;
   timer = setInterval(async () => {
     if (busy) return;
     busy = true;

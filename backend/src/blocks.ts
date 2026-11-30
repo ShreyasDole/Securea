@@ -33,6 +33,7 @@ export type Block =
       warnings: string[];
     }
   | { type: "report"; reportId: string; title: string; reportType: string; scope: string; asOf: string | null; pages: number; sections: { title: string; summary: string }[]; downloads: { pdf: string; xlsx: string }; sources: string[] }
+  | { type: "prediction"; title: string; investor?: string; items: { target: string; label: string; probability: number | null; value?: string | null; band: "HIGH" | "MEDIUM" | "LOW" | null; reasons: string[]; action?: string }[]; asOf: string | null; modelVersion: string; method: string }
   | { type: "draft"; title: string; to: string; subject: string; body: string; status: string; note: string }
   | { type: "actions"; actions: QuickAction[] };
 

@@ -5,6 +5,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DATA = os.path.join(ROOT, "data")
 PRISTINE = os.path.abspath(os.path.join(ROOT, "..", "data_raw", "securea_mvp_ingestion_data", "securea_mvp_data"))
 REALBASE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "realdata", "base"))
+if not os.path.isdir(PRISTINE):      # the original drop is not in the repo: realdata/base holds the dictionary, manifest and answer key
+    PRISTINE = REALBASE
 LAST = "2026-11-27"          # last trading day in the dataset
 NOW = "2026-11-29T09:00:00+05:30"
 TS = "+05:30"
