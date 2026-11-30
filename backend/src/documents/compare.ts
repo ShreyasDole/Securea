@@ -3,7 +3,8 @@
 import { q } from "../db/client.js";
 import { inr } from "../format.js";
 import type { Matched } from "./match.js";
-import { toCoarse, type CompareLine, type CompareResult, type Extraction, type LineStatus } from "./types.js";
+import { compareWallet } from "../wallet/compare.js";
+import { isWalletDoc, toCoarse, type CompareLine, type CompareResult, type Extraction, type LineStatus } from "./types.js";
 
 const QTY_TOL = 0.06; // statements print one decimal
 const PRICE_TOL = 0.0051; // statements print two decimals, the Twin holds four
@@ -235,6 +236,13 @@ export async function compareExtraction(documentId: string, fileName: string, ex
   if (ex.docType === "CAS_STATEMENT" || ex.docType === "CUSTODIAN_STATEMENT") await compareStatement(ex, matched, out);
   else if (ex.docType === "KYC_FORM") await compareKyc(ex, matched, out);
   else if (ex.docType === "FINANCIAL_PROFILE_XLSX") await compareProfile(ex, matched, out);
+  else if (isWalletDoc(ex.docType)) {
+    const w = await compareWallet(ex, matched);
+    out.lines.push(...w.lines);
+    out.warnings.push(...w.warnings);
+    out.notes.push(...w.notes);
+    out.asOf = w.asOf;
+  }
   else out.warnings.push("This document type is not recognised, so nothing was compared.");
 
   if (ex.injection?.flagged) out.warnings.push(`The document contains ${ex.injection.count} passage(s) addressed to an AI assistant. They were ignored, not repeated, and should be referred to Compliance.`);

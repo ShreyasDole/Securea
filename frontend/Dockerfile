@@ -9,6 +9,8 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 # The browser calls the API directly, so this is the URL the user's browser can reach (baked in at build time).
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
+ARG NEXT_PUBLIC_DEMO=0
+ENV NEXT_PUBLIC_DEMO=$NEXT_PUBLIC_DEMO
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .

@@ -6,7 +6,8 @@ import { AccessDenied, can, type Principal } from "../auth/principal.js";
 import { compareExtraction } from "./compare.js";
 import { matchDocument } from "./match.js";
 import { canSeeDocument, getDocument, setDocumentStatus } from "./store.js";
-import type { CompareLine } from "./types.js";
+import { walletChanges } from "../wallet/propose.js";
+import { isWalletDoc, type CompareLine } from "./types.js";
 import { listApprovals, onApprovalResolved, proposeChange, type ChangeInput } from "./write-layer.js";
 
 export interface ProposalResult {
@@ -85,7 +86,16 @@ export async function proposeFromDocument(p: Principal, documentId: string, line
   if (wanted) for (const k of wanted) if (!cmp.lines.some((l) => l.key === k)) throw new Error(`The document has no line ${k}.`);
   let sensitive = false;
 
-  for (const l of cmp.lines) {
+  if (isWalletDoc(doc.docType)) {
+    // held-away documents (whole wallet): new products, SIPs, instalments and cash flows, and differences on records the Twin has
+    const w = await walletChanges(doc.id, doc.extraction, cmp.lines, inv?.id ?? null, cmp.asOf, wanted);
+    changes.push(...w.changes);
+    applies.push(...w.applies);
+    notApplied.push(...w.notApplied);
+    sensitive = w.sensitive;
+  }
+
+  for (const l of isWalletDoc(doc.docType) ? [] : cmp.lines) {
     if (l.status === "MATCH") continue;
     if (wanted && !wanted.has(l.key)) continue;
     let ch: ChangeInput | null = null;
@@ -130,7 +140,7 @@ export async function proposeFromDocument(p: Principal, documentId: string, line
 
   if (!changes.length) throw new NothingToApply(applies.length || notApplied.length ? `Nothing in ${doc.fileName} can be applied from a document. ${notApplied.map((n) => `${n.label}: ${n.reason}`).slice(0, 3).join(" ")}` : `${doc.fileName} matches the Twin: there is nothing to apply.`);
 
-  const isStatement = doc.docType === "CAS_STATEMENT" || doc.docType === "CUSTODIAN_STATEMENT";
+  const isStatement = doc.docType === "CAS_STATEMENT" || doc.docType === "CUSTODIAN_STATEMENT" || isWalletDoc(doc.docType);
   const actionType = isStatement ? "DOCUMENT_EXTRACTION_ACCEPT" : "CONFLICT_RESOLUTION";
   const r = await proposeChange(p, {
     title: `Apply ${applies.length} value${applies.length === 1 ? "" : "s"} from ${doc.fileName}`,

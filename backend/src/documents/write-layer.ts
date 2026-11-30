@@ -34,6 +34,12 @@ const WRITABLE: Record<string, string[]> = {
   investor_preferences: ["preference_id"],
   investor_risk_profile: ["assessment_id"],
   user_permissions: ["permission_id"],
+  // Held-away wallet (DI-21..DI-24): four CSV-backed public tables, added with Shreyas's approval. They must stay on this list while
+  // this adapter enforces an allowlist. See docs/WALLET_DATA_CONTRACT.md and src/wallet/generate.ts.
+  client_products: ["product_id"],
+  sip_registry: ["sip_id"],
+  sip_instalments: ["instalment_id"],
+  cashflow_events: ["event_id"],
 };
 
 let ready: Promise<void> | null = null;

@@ -34,6 +34,7 @@ import * as nba from "./routes/nba.js";
 import * as models from "./routes/models.js";
 import * as products from "./routes/products.js";
 import * as presales from "./routes/presales.js";
+import * as wallet from "./routes/wallet.js";
 
 if (authMode() === "jwt") secretCheck();
 else console.warn("[auth] WARNING: AUTH_MODE=demo. The x-user-id header is trusted as identity and demo passwords may be seeded. Never use this outside local development; set AUTH_MODE=jwt and AUTH_SECRET.");
@@ -62,7 +63,7 @@ await migrateDocuments();
 await migrateWriteLayer();
 await migrateTwinDrafts();
 
-for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions, recommendations, reportSharing, nba, models, products, presales]) {
+for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions, recommendations, reportSharing, nba, models, products, presales, wallet]) {
   await m.register(app);
 }
 

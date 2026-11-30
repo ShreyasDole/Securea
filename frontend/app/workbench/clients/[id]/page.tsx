@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Activity, ArrowLeft, ArrowRight, Gauge, Globe2, Lock, Minus, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import RecordsTabs from "@/components/workbench/RecordsTabs";
+import { SipsTab, WalletTab } from "@/components/workbench/WalletTabs";
 import Recommendations from "@/components/workbench/Recommendations";
 import PredictionCard from "@/components/predict/PredictionCard";
 import SipOutlook from "@/components/predict/SipOutlook";
@@ -18,7 +19,7 @@ import { useUser } from "@/lib/user-context";
 import { GOAL_LABEL, HEALTH_LABEL, HEALTH_TONE, ago, pct, pp, type GoalState, type Insight, type IntelItem, type RuleState, type Sev, type TwinResponse } from "@/lib/clients";
 import { cn } from "@/lib/utils";
 
-const TABS = ["Overview", "Performance", "Holdings", "Goals", "Mandate & risk", "Market & activity", "Records"] as const;
+const TABS = ["Overview", "Performance", "Holdings", "Whole wallet", "SIPs", "Goals", "Mandate & risk", "Market & activity", "Records"] as const;
 type Tab = (typeof TABS)[number];
 const RECORD_VIEWS = ["Records", "Relationships", "Timeline", "Documents"] as const;
 
@@ -268,6 +269,9 @@ export default function ClientPage() {
           </div>
         </div>
       )}
+
+      {tab === "Whole wallet" && <WalletTab id={id} />}
+      {tab === "SIPs" && <SipsTab id={id} />}
 
       {tab === "Performance" && (
         <div className="space-y-4">

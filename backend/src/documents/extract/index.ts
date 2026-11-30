@@ -3,6 +3,7 @@ import { scanForInjection } from "../../analytics/security.js";
 import type { Extraction } from "../types.js";
 import { pdfRows } from "./pdf.js";
 import { classifyText, parseCas, parseCustodian, parseKyc, parseProfile } from "./parsers.js";
+import { classifyWallet, parseBankStatement, parseFdReceipt, parseHeldAwayCas, parseInsurancePolicy } from "./wallet-parsers.js";
 import { readXlsx } from "./xlsx.js";
 
 const isPdf = (b: Uint8Array) => b.length > 4 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46; // %PDF
@@ -18,7 +19,16 @@ export async function extractDocument(bytes: Uint8Array): Promise<Extraction> {
       const rows = await pdfRows(bytes);
       text = rows.join("\n");
       const type = classifyText(rows);
-      ex = type === "CAS_STATEMENT" ? parseCas(rows) : type === "CUSTODIAN_STATEMENT" ? parseCustodian(rows) : type === "KYC_FORM" ? parseKyc(rows) : unknown("The layout is not one SECUREA recognises.");
+      const wallet = type === "UNKNOWN" ? classifyWallet(rows) : null;
+      ex =
+        type === "CAS_STATEMENT" ? parseCas(rows)
+        : type === "CUSTODIAN_STATEMENT" ? parseCustodian(rows)
+        : type === "KYC_FORM" ? parseKyc(rows)
+        : wallet === "HELD_AWAY_CAS" ? parseHeldAwayCas(rows)
+        : wallet === "BANK_STATEMENT" ? parseBankStatement(rows)
+        : wallet === "INSURANCE_POLICY" ? parseInsurancePolicy(rows)
+        : wallet === "FD_RECEIPT" ? parseFdReceipt(rows)
+        : unknown("The layout is not one SECUREA recognises.");
     } else if (isZip(bytes)) {
       const sheets = await readXlsx(bytes);
       text = sheets.map((s) => s.rows.map((r) => r.join(" ")).join("\n")).join("\n");
