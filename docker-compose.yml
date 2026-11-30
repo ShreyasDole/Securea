@@ -1,0 +1,42 @@
+# SECUREA: frontend (Next.js) + backend (API). PostgreSQL is NOT part of this file: it is the server you already run
+# (pgAdmin's "Securea" database), reached from the container as host.docker.internal.
+#
+#   docker compose up -d --build      first run builds the images, applies migrations and loads backend/data into Postgres
+#   docker compose logs -f backend    watch start-up
+#   docker compose down               stop (data stays in Postgres)
+#
+# Settings: backend/.env holds PG_USER, PG_PASSWORD, PG_PORT, PG_DB_NAME and GEMINI_*. PG_HOST is overridden below because
+# 127.0.0.1 inside a container is the container itself. Optional host ports: BACKEND_PORT (4000), FRONTEND_PORT (3000).
+services:
+  backend:
+    build: ./backend
+    image: securea-backend
+    env_file: ./backend/.env
+    environment:
+      PG_HOST: host.docker.internal
+      PORT: "4000"
+      SECUREA_UPLOAD_DIR: /app/.uploads
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+    volumes:
+      - ./backend/data:/app/data:ro
+      - uploads:/app/.uploads
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-4000}
+    image: securea-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  uploads:

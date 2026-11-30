@@ -1,6 +1,7 @@
 ﻿// Y1 foundation: Twin write layer, lineage, replay after reload, audit and the Gemini budget cap.
-// Runs on an in-memory database with its own tiny table, so it does not need the dataset.
-process.env.SECUREA_PG_DIR = "memory://";
+// Runs on its own throwaway Postgres database with its own tiny table, so it does not need the dataset.
+process.env.PG_DB_NAME = `securea_test_unit_${Math.random().toString(16).slice(2, 8)}`; // its own throwaway Postgres database
+process.env.SECUREA_TEST_AUTOLOAD = "0";
 process.env.GEMINI_BUDGET_USD = "0.01";
 process.env.GEMINI_BUDGET_RESERVE_USD = "0";
 
@@ -24,6 +25,8 @@ before(async () => {
 
 after(async () => {
   await closeDb();
+  const { dropTestDatabase } = await import("../../src/db/client.js");
+  await dropTestDatabase(process.env.PG_DB_NAME!).catch(() => {});
 });
 
 describe("Twin write layer", () => {

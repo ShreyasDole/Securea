@@ -9,7 +9,7 @@ export class ApiError extends Error {
 }
 
 /** POST or PUT JSON as the current user. A non-2xx answer throws an ApiError carrying the server's message and body. */
-export async function send<T>(method: "POST" | "PUT", path: string, userId: string, body?: unknown): Promise<T> {
+export async function send<T>(method: "POST" | "PUT" | "PATCH", path: string, userId: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers: { "content-type": "application/json", "x-user-id": userId },

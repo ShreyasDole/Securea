@@ -31,7 +31,7 @@ before(async () => {
 after(async () => {
   await app.close();
   await closeDb();
-  iso.cleanup();
+  await iso.cleanup();
 });
 
 const call = async (user: string, method: "GET" | "POST" | "PUT", url: string, body?: unknown) => {

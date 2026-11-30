@@ -1,7 +1,6 @@
-// Document tests write to the database (uploads, seeds), so they run on a private database that they build
-// themselves from the CSVs (a copy of a live .pgdata could be torn if a server is writing to it). Call
-// isolateStores() before anything imports the db client: the paths are read when it first loads, then run
-// loadAll() from src/db/load.ts to fill it.
+// Document tests write to the database (uploads, seeds), so each file runs on its own throwaway Postgres database
+// (securea_test_xxxx) that it fills itself from the CSVs. Call isolateStores() before anything imports the db client,
+// then loadAll() from src/db/load.ts to fill it, and `await iso.cleanup()` after closeDb().
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,11 +8,21 @@ import ExcelJS from "exceljs";
 
 export function isolateStores() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "securea-doctest-"));
-  process.env.SECUREA_PG_DIR = path.join(dir, "pg");
+  const database = `securea_test_${Math.random().toString(16).slice(2, 10)}`;
+  process.env.PG_DB_NAME = database; // a throwaway Postgres database, created on first use and dropped by cleanup()
+  process.env.SECUREA_TEST_AUTOLOAD = "0"; // the test loads the data itself
   process.env.SECUREA_UPLOAD_DIR = path.join(dir, "uploads");
   return {
     dir,
-    cleanup() {
+    database,
+    /** Call after closeDb(): drops the throwaway database and removes the temp directory. */
+    async cleanup() {
+      try {
+        const { dropTestDatabase } = await import("../src/db/client.js");
+        await dropTestDatabase(database);
+      } catch {
+        /* best effort: the database name says test and it holds no real data */
+      }
       try {
         fs.rmSync(dir, { recursive: true, force: true });
       } catch {

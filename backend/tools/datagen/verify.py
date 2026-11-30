@@ -46,7 +46,8 @@ s = collections.defaultdict(float)
 for r in fc:
     s[(r["fund_symbol"], r["as_of_date"])] += float(r["weight_pct"])
 off = {k: round(v, 3) for k, v in s.items() if abs(v - 100) > 0.0005}
-check(off == {("SPFLX", "2026-06-30"): 97.8}, f"fund_constituents: all fund/date weights sum to 100 except the planted one {off}")
+FLEX = [r["symbol"] for r in rd("instrument_master.csv") if r["scheme_category"] == "Flexi Cap Fund"][0]
+check(off == {(FLEX, "2026-06-30"): 97.8}, f"fund_constituents: all fund/date weights sum to 100 except the planted one {off}")
 ne = rd("news_events.csv")
 unk = [e["event_id"] for e in ne if e["isin"] and e["isin"] not in ISIN]
 check(len(unk) == 1, f"news_events: exactly one unknown ISIN (planted) {unk}")

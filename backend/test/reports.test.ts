@@ -38,7 +38,7 @@ before(async () => {
 after(async () => {
   await app.close();
   await closeDb();
-  iso.cleanup();
+  await iso.cleanup();
 });
 
 async function make(user: string, body: Record<string, unknown>) {

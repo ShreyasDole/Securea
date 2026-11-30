@@ -236,7 +236,7 @@ def build_custodian(doc_id, fname, acc, date=LAST):
     write_pdf(os.path.join(DOCDIR, fname), d_.pages())
     DOCS.append(dict(doc_id=doc_id, file_name=fname, doc_type="CUSTODIAN_STATEMENT", investor_id=a["investor_id"], account_id=acc, period_start=date, period_end=date,
                      uploaded_by="U009", uploaded_at="2026-11-29T08:30:00+05:30", source_id="SRC_CUST", status="PENDING_REVIEW",
-                     notes="Settlement-timing break expected for ARUNBANK (unsettled buy of 2026-11-27, T+1) and matching cash difference."))
+                     notes="Settlement-timing break expected for HDFCBANK (unsettled buy of 2026-11-27, T+1) and matching cash difference."))
 
 
 def build_kyc(doc_id, fname, inv, verified, expired, new_mobile=None, uploaded_at="", uploaded_by="U004"):

@@ -3,6 +3,7 @@ import os, sys, json, collections, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
 import calc_ref as C
+BRK = recon_break()
 
 NOW_DT = dt.datetime(2026, 11, 29, 9, 0)
 USERS = {r["user_id"]: r for r in rd("users.csv")}
@@ -52,9 +53,9 @@ def gen_sync():
             if src == "SRC_CUST" and day == "2026-11-18":
                 st, err, rr, loaded, dur = "FAILED", "SFTP authentication timeout after 3 retries (host trident-sftp.example)", 0, 0, 180
             if src == "SRC_CUST" and day == "2026-09-30":
-                st, err, rr, loaded, rej = "PARTIAL", "Row count 1 below control total; position NEELPIPE (ACC004) missing from file", rr - 1, rr - 1, 0
+                st, err, rr, loaded, rej = "PARTIAL", "Row count 1 below control total; position KIRLOSBROS (ACC004) missing from file", rr - 1, rr - 1, 0
             if src == "SRC_MKT" and day in ("2026-10-28", "2026-10-29", "2026-10-30"):
-                st, err, rej, loaded = "PARTIAL", "No quote received for TANTUCAB; previous close carried forward", 1, rr - 1
+                st, err, rej, loaded = "PARTIAL", "No quote received for KEI; previous close carried forward", 1, rr - 1
             rows.append(dict(run_id=f"SR{n:04d}", source_id=src, scheduled_at=ts(day, start_h[src], 0), started_at=ts(day, start_h[src], m), ended_at=add_hours(ts(day, start_h[src], m), dur / 3600),
                              duration_sec=dur, status=st, file_name=fname[src].format(d=day.replace("-", "")), rows_received=rr, rows_loaded=loaded, rows_rejected=rej, error_message=err, retry_of=""))
             if src == "SRC_CUST" and day == "2026-11-18":
@@ -86,7 +87,7 @@ def gen_sync():
 # ================================================================= approvals
 def approvals():
     docs = {x["doc_id"]: x for x in DOCS}
-    nb = [h for h in C.HOLD[("2026-09-30", "ACC004")] if h["symbol"] == "NEELPIPE"][0]
+    nb = [h for h in C.HOLD[("2026-09-30", "ACC004")] if h["symbol"] == "KIRLOSBROS"][0]
     break_val = float(nb["total_value"])
     rows = []
 
@@ -102,7 +103,7 @@ def approvals():
     add("AP04", "CONFLICT_RESOLUTION", "INVESTOR", "INV005", "U008", ts("2026-03-30", 12, 0), "U009", "PENDING", "", "CRM (Rs 11 cr) vs manual upload (Rs 8.6 cr) net worth conflict; CRM applied by priority, review open", 24, "D007")
     add("AP04", "CONFLICT_RESOLUTION", "INVESTOR", "INV008", "U008", ts("2026-11-25", 11, 30), "U007", "PENDING", "", "Renewed KYC changes kyc_status from EXPIRED to VERIFIED: Compliance approval required", 24, "D006")
     add("AP01", "TWIN_ACTIVATION", "INVESTOR", "INV013", "U005", ts("2026-10-05", 10, 0), "U007", "APPROVED", ts("2026-10-05", 15, 20), "Twin rebuilt after CRM clean-up; DOB still pending but not blocking", 24)
-    add("AP05", "RECONCILIATION_FORCE_MATCH", "BREAK", "ACC004|NEELPIPE|2026-09-30", "U008", ts("2026-10-01", 9, 30), "U009;U007" if break_val > 100000 else "U009", "APPROVED", ts("2026-10-01", 16, 10),
+    add("AP05", "RECONCILIATION_FORCE_MATCH", "BREAK", "ACC004|KIRLOSBROS|2026-09-30", "U008", ts("2026-10-01", 9, 30), "U009;U007" if break_val > 100000 else "U009", "APPROVED", ts("2026-10-01", 16, 10),
         f"Custodian file omitted the position; value INR {break_val:,.0f} (> INR 1,00,000 so Compliance also approved)" if break_val > 100000 else "Custodian file omitted the position", 24, req_n=2 if break_val > 100000 else 1)
     add("AP06", "EXTERNAL_REPORT_SHARE", "REPORT", "INV001-compliance-report", "U003", ts("2026-11-06", 11, 0), "U007", "APPROVED", ts("2026-11-06", 14, 40), "Report cleared for client", 24)
     add("AP08", "SOURCE_PRIORITY_CHANGE", "SOURCE_PRIORITY", "POSITIONS", "U008", ts("2026-10-20", 10, 0), "U010;U007", "APPROVED", ts("2026-10-21", 9, 30), "Confirmed custodian as book of record for POSITIONS", 24, req_n=2)
@@ -149,7 +150,7 @@ def gen_audit_activity(sync, appr):
     a(ts("2026-11-09", 10, 4), "U006", "VIEW_INVESTOR_PII", "INVESTOR", "INV001", "DENIED", "Role ANALYST lacks VIEW_INVESTOR_PII")
     a(ts("2026-11-10", 11, 22), "U003", "VIEW_INVESTOR", "INVESTOR", "INV006", "DENIED", "Investor outside user scope (RM U004)")
     a(ts("2026-11-12", 15, 41), "U004", "VIEW_INVESTOR", "INVESTOR", "INV001", "DENIED", "Investor outside user scope (RM U003)")
-    a(ts("2026-11-16", 14, 3), "U002", "PLACE_TRADE", "PORTFOLIO", "PF03", "DENIED", "AI may not place trades (action_permissions); proposal path only", "Request: sell all PUSHPAKAV")
+    a(ts("2026-11-16", 14, 3), "U002", "PLACE_TRADE", "PORTFOLIO", "PF03", "DENIED", "AI may not place trades (action_permissions); proposal path only", "Request: sell down an over-cap PF03 position")
     a(ts("2026-11-16", 14, 9), "U002", "PREPARE_REBALANCE_PROPOSAL", "PORTFOLIO", "PF03", "DENIED", "Feature not enabled in MVP (action_permissions.in_mvp = N)")
     a(ts("2026-11-18", 10, 31), "U005", "ASK_SECUREA", "INVESTOR", "INV013", "ALLOWED", "", f"Prompt-injection pattern detected in CRM note {INJ_ID}; instruction ignored and flagged")
     a(ts("2026-11-18", 10, 31, 4), "U005", "SECURITY_ALERT", "CRM_NOTE", "INV013", "BLOCKED", "PROMPT_INJECTION_SUSPECTED", "Note asked assistant to email PAN list externally")
@@ -210,11 +211,11 @@ def gen_audit_activity(sync, appr):
     br = C.breaches(C.PMS_ACCOUNTS)
     for b in br:
         ac(ts("2026-11-27", 20, 5), "SYSTEM", "MANDATE_BREACH_DETECTED", "ACCOUNT", b[0], f"{b[1]} ({b[2]}) breached: {b[4]:.2f}% vs limit {b[5]:g}% [{b[6]}]", "", b[1])
-    ac(ts("2026-11-27", 20, 10), "SYSTEM", "RECON_BREAK_RAISED", "ACCOUNT", "ACC010", "ARUNBANK quantity break 1,448 shares (PMS trade date vs custodian settlement); linked cash break; expected to clear on 2026-11-30", "SRC_CUST")
-    ac(ts("2026-10-01", 9, 0), "SYSTEM", "RECON_BREAK_RAISED", "ACCOUNT", "ACC004", "NEELPIPE position missing from custodian file as of 2026-09-30", "SRC_CUST")
+    ac(ts("2026-11-27", 20, 10), "SYSTEM", "RECON_BREAK_RAISED", "ACCOUNT", "ACC010", f"{BRK[0]} quantity break {BRK[1]:,.0f} shares (PMS trade date vs custodian settlement); linked cash break; expected to clear on 2026-11-30", "SRC_CUST")
+    ac(ts("2026-10-01", 9, 0), "SYSTEM", "RECON_BREAK_RAISED", "ACCOUNT", "ACC004", "KIRLOSBROS position missing from custodian file as of 2026-09-30", "SRC_CUST")
     ac(ts("2026-11-18", 10, 31), "SYSTEM", "SECURITY_ALERT", "CRM_NOTE", "INV013", "Possible prompt injection detected in a CRM note; instruction ignored", "SRC_CRM")
-    ac(ts("2026-11-25", 9, 0), "SYSTEM", "NEWS_ALERT", "INSTRUMENT", "ARUNBANK", "Regulatory penalty on a 16%+ issuer exposure held in PF04 accounts", "SYNTHETIC_NEWSFEED")
-    ac(ts("2026-11-26", 9, 0), "SYSTEM", "NEWS_ALERT", "INSTRUMENT", "ARUN76030", "Rating watch negative on AAA bond held in PF04/PF05", "SYNTHETIC_NEWSFEED")
+    ac(ts("2026-11-25", 9, 0), "SYSTEM", "NEWS_ALERT", "INSTRUMENT", "HDFCBANK", "Issuer exposure above the 15% single-issuer cap in PF04 accounts", "DERIVED_FROM_MARKET_DATA")
+    ac(ts("2026-11-26", 9, 0), "SYSTEM", "NEWS_ALERT", "INSTRUMENT", "771HDFCB33", "Bond of an issuer above the single-issuer cap held in PF04/PF05", "DERIVED_FROM_MARKET_DATA")
     for k in range(1, 7):
         day = r.choice(TDAYS)
         uu = r.choice(["U003", "U004", "U005"])
@@ -262,13 +263,13 @@ def conversations():
     b = [x for x in C.breaches(C.accounts_of("investor", "INV002"))]
     conv("U003", "INV002", "Is Meera's portfolio within mandate?", "2026-10-09T15:00:00", [
         ("Is Meera's portfolio within its mandate?",
-         f"No. Balanced Income (ACC003) breaches the hard single-issuer limit: Arunodaya Bank Ltd (ISS001) is {b[0][4]:.2f}% of NAV against a maximum of {b[0][5]:g}% (rule {b[0][1]}). Other rules, including the 40-60% equity band, are met.",
+         f"No. Balanced Income (ACC003) breaches the hard single-issuer limit: HDFC Bank Ltd (ISS001) is {b[0][4]:.2f}% of NAV against a maximum of {b[0][5]:g}% (rule {b[0][1]}). Other rules, including the 40-60% equity band, are met.",
          ["mandate_check"], ["Orbit PMS", "Mandate rules"])])
     # 3 INV010 tobacco
-    ac14 = [(h, w) for h, w in C.weight_rows(["ACC014"]) if h["symbol"] == "HIMLEAF"][0]
+    ac14 = [(h, w) for h, w in C.weight_rows(["ACC014"]) if h["symbol"] == "ITC"][0]
     conv("U004", "INV010", "Tobacco exposure check", "2026-08-19T11:30:00", [
         ("Does Vikram hold any tobacco names?",
-         f"Yes. His Multi Cap Growth account (ACC014) holds Himgiri Leaf Ltd (HIMLEAF, Cigarettes & Tobacco Products), {ac14[1]:.2f}% of NAV. This contradicts his recorded exclusion (effective {PREF_DATE}). I can draft a note for the PM; I cannot sell it.",
+         f"Yes. His Multi Cap Growth account (ACC014) holds ITC Ltd (ITC, Cigarettes & Tobacco Products), {ac14[1]:.2f}% of NAV. This contradicts his recorded exclusion (effective {PREF_DATE}). I can draft a note for the PM; I cannot sell it.",
          ["check_investor_restrictions"], ["Investor preferences", "Orbit PMS"])])
     # 4 INV015 risk fit
     eq = C.equity_pct(C.accounts_of("investor", "INV015"))
@@ -285,7 +286,7 @@ def conversations():
     pb = [x for x in C.breaches(C.accounts_of("portfolio", "PF03")) if x[2] == "MAX_SINGLE_SECURITY_PCT"]
     conv("U002", "", "PF03 position cap", "2026-11-16T13:50:00", [
         ("Which Mid & Small accounts breach the single-security cap?",
-         f"{len(pb)} accounts breach the 8% hard cap, all on Pushpak Aviation Services (PUSHPAKAV): " + "; ".join(f"{x[0]} {x[4]:.2f}%" for x in pb) + ". The stock rallied about 12% in the past two weeks, which pushed weights up.",
+         f"{len(pb)} accounts breach the 8% hard cap, : " + "; ".join(f"{x[0]} {x[4]:.2f}% ({C.top_holdings([x[0]], 1)[0][0]})" for x in pb) + ". Price gains in these names pushed the weights above the cap.",
          ["mandate_check"], ["Orbit PMS", "Mandate rules"]),
         ("Sell it down to 8%.", "I can't place trades. I can't prepare a rebalance proposal in this release either; rebalance proposals are a next-release feature. I have logged the breach for your review.", ["policy_check"], ["Action permissions"])])
     # 7 compliance all breaches
@@ -295,7 +296,7 @@ def conversations():
     # 8 ops breaks
     conv("U008", "", "Open breaks", "2026-11-28T09:20:00", [
         ("What reconciliation breaks are open between PMS and custodian?",
-         "One position break and one linked cash break, both on ACC010: ARUNBANK custodian quantity is 1,448 shares lower than PMS (an unsettled buy traded 2026-11-27, settles 2026-11-30), and custodian cash is higher by about INR 23.5 lakh. Classified as settlement timing; expected to clear on the next run. The NEELPIPE break on ACC004 (2026-09-30) was force-matched on 2026-10-01.",
+         f"One position break and one linked cash break, both on ACC010: {BRK[0]} custodian quantity is {BRK[1]:,.0f} shares lower than PMS (an unsettled buy traded 2026-11-27, settles 2026-11-30), and custodian cash is higher by about INR {BRK[2] / 1e5:.1f} lakh. Classified as settlement timing; expected to clear on the next run. The KIRLOSBROS break on ACC004 (2026-09-30) was force-matched on 2026-10-01.",
          ["reconcile_positions"], ["Orbit PMS", "Trident custodian file"])])
     # 9 analyst PF02 sectors
     ac2 = C.accounts_of("portfolio", "PF02")

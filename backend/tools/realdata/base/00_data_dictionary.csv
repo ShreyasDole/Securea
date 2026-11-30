@@ -1,0 +1,334 @@
+file,column,type,description,example
+investor_master.csv,investor_id,text,Investor key (INVnnn),INV001
+investor_master.csv,investor_name,text,Legal name,Arvind Raghunathan
+investor_master.csv,investor_type,text,INDIVIDUAL / HUF / CORPORATE / TRUST,INDIVIDUAL
+investor_master.csv,residential_status,text,RESIDENT or NRI,RESIDENT
+investor_master.csv,country_of_residence,text,ISO country,IN
+investor_master.csv,investor_classification,text,Classification label,Individual - HNI
+investor_master.csv,pan,text,"Permanent Account Number (synthetic, valid format)",MEYPR8588J
+investor_master.csv,kyc_status,text,KYC state,VERIFIED
+investor_master.csv,kyc_verified_date,date,Date KYC last verified,2023-11-19
+investor_master.csv,date_of_birth_or_incorporation,date,"DOB for individuals, incorporation date otherwise",1988-06-18
+investor_master.csv,email,text,Contact email (synthetic domain),arvind.raghunathan@inbox.example
+investor_master.csv,mobile,text,Contact number,+91 918344 85175
+investor_master.csv,address_city,text,City of residence,Chennai
+investor_master.csv,address_state,text,State,Tamil Nadu
+investor_master.csv,address_pincode,number,PIN code,600051.0
+investor_master.csv,correspondence_city_india,text,Indian correspondence city,Chennai
+investor_master.csv,tax_status,text,Tax status,Resident Individual
+investor_master.csv,rm_user_id,text,Assigned relationship manager (users.user_id),U003
+investor_master.csv,onboarding_date,date,Client since,2022-03-14
+investor_master.csv,status,text,Record status,ACTIVE
+investor_master.csv,source_id,text,Originating source (source_systems.source_id),SRC_CRM
+investor_master.csv,source_record_id,text,Record id in the source system,CRM-311446
+investor_master.csv,last_updated,text,Timestamp of last update,2026-11-29T09:00:00+05:30
+investor_financial_profile.csv,investor_id,text,Investor key (INVnnn),INV001
+investor_financial_profile.csv,as_of_date,date,Date the values apply to,2025-03-31
+investor_financial_profile.csv,annual_income_inr,number,"Annual income, INR",44840000.0
+investor_financial_profile.csv,total_assets_inr,number,"Total assets, INR",457710000.0
+investor_financial_profile.csv,total_liabilities_inr,number,"Total liabilities, INR",77520000.0
+investor_financial_profile.csv,net_worth_inr,number,"Assets minus liabilities, INR",380200000.0
+investor_financial_profile.csv,liquid_assets_inr,number,"Liquid assets, INR",137930000.0
+investor_financial_profile.csv,real_estate_inr,number,"Real estate, INR",78550000.0
+investor_financial_profile.csv,source_id,text,Originating source (source_systems.source_id),SRC_CRM
+investor_financial_profile.csv,last_updated,text,Timestamp of last update,2026-11-29T09:00:00+05:30
+investor_goals.csv,goal_id,text,Goal key,GL001
+investor_goals.csv,investor_id,text,Investor key (INVnnn),INV001
+investor_goals.csv,goal_type,text,Goal category,RETIREMENT
+investor_goals.csv,goal_name,text,Goal description,Retire at 60
+investor_goals.csv,target_amount_inr,number,"Target amount, INR",250000000.0
+investor_goals.csv,target_date,date,Target date,2034-03-31
+investor_goals.csv,priority,number,1 = highest,1
+investor_goals.csv,horizon,text,SHORT (<2029) / MEDIUM (<2034) / LONG,LONG
+investor_goals.csv,required_monthly_income_inr,number,For income goals,250000.0
+investor_goals.csv,status,text,Record status,ACTIVE
+investor_goals.csv,created_date,date,Date goal recorded,2022-03-14
+investor_goals.csv,source_id,text,Originating source (source_systems.source_id),SRC_CRM
+investor_risk_profile.csv,assessment_id,text,Risk assessment key,RA001
+investor_risk_profile.csv,investor_id,text,Investor key (INVnnn),INV001
+investor_risk_profile.csv,assessment_date,date,Date of questionnaire,2023-02-10
+investor_risk_profile.csv,questionnaire_score,number,0-100 score,55
+investor_risk_profile.csv,risk_tolerance,text,LOW/MEDIUM/HIGH,MEDIUM
+investor_risk_profile.csv,risk_capacity,text,LOW/MEDIUM/HIGH,MEDIUM
+investor_risk_profile.csv,risk_category,text,Resulting risk category,MODERATE
+investor_risk_profile.csv,max_equity_allocation_pct,number,Max suitable equity %,60
+investor_risk_profile.csv,valid_until,text,Expiry of assessment,2025-02-10
+investor_risk_profile.csv,is_current,text,Y for the latest assessment,N
+investor_risk_profile.csv,assessed_by_user_id,text,RM who ran it,U003
+investor_risk_profile.csv,source_id,text,Originating source (source_systems.source_id),SRC_CRM
+investor_preferences.csv,preference_id,text,Preference key,PR001
+investor_preferences.csv,investor_id,text,Investor key (INVnnn),INV006
+investor_preferences.csv,restriction_type,text,Type of restriction,EXCLUDE_INDUSTRY
+investor_preferences.csv,value,text,Sector / industry / ISIN / asset class / free text,Breweries & Distilleries
+investor_preferences.csv,limit_pct,number,Limit in % where applicable,10.0
+investor_preferences.csv,reason,text,Why it exists,Personal values
+investor_preferences.csv,effective_date,date,Effective from,2020-08-17
+investor_preferences.csv,source_id,text,Originating source (source_systems.source_id),SRC_CRM
+investor_relationships.csv,relationship_id,text,Relationship key,RL001
+investor_relationships.csv,investor_id,text,Investor key (INVnnn),INV001
+investor_relationships.csv,related_party_name,text,Other party,Meera Raghunathan
+investor_relationships.csv,related_investor_id,text,Other party if also an investor,INV002
+investor_relationships.csv,relationship_type,text,Relationship,SPOUSE
+investor_relationships.csv,nominee_share_pct,number,Nominee share %,100.0
+investor_relationships.csv,effective_date,date,Effective from,2022-03-14
+investor_relationships.csv,source_id,text,Originating source (source_systems.source_id),SRC_CRM
+account_master.csv,account_id,text,"Account key (ACCnnn = PMS, BNKnnn = bank)",ACC001
+account_master.csv,investor_id,text,Investor key (INVnnn),INV001
+account_master.csv,account_type,text,Account type,PMS_DISCRETIONARY
+account_master.csv,account_name,text,Display name,Arvind Raghunathan - Large Cap Core
+account_master.csv,portfolio_id,text,Strategy key (PFnn),PF01
+account_master.csv,custodian_name,text,Custodian,Trident Custodial Services Ltd
+account_master.csv,custodian_client_code,text,Client code in the custodian's files,TCS1397677
+account_master.csv,dp_id,text,Depository participant id,IN302646
+account_master.csv,demat_client_id,number,Demat client id,53397934.0
+account_master.csv,bank_name,text,Bank,Arunodaya Bank Ltd
+account_master.csv,bank_account_masked,text,Masked account number,XXXXXXXX4833
+account_master.csv,ifsc,text,IFSC code (synthetic),ARUN0444125
+account_master.csv,open_date,date,Account opened / funded,2024-11-29
+account_master.csv,status,text,Record status,ACTIVE
+account_master.csv,restriction_note,text,Why the account is restricted,Debit freeze: periodic KYC update overdue
+account_master.csv,base_currency,text,Currency,INR
+account_master.csv,source_id,text,Originating source (source_systems.source_id),SRC_PMS
+account_master.csv,last_updated,text,Timestamp of last update,2026-11-29T09:00:00+05:30
+account_holders.csv,account_id,text,"Account key (ACCnnn = PMS, BNKnnn = bank)",ACC001
+account_holders.csv,investor_id,text,Investor key (INVnnn),INV001
+account_holders.csv,holder_role,text,PRIMARY / JOINT / POA,PRIMARY
+account_holders.csv,holding_pct,number,Ownership %,100.0
+account_holders.csv,effective_date,date,Effective from,2024-11-29
+portfolio_master.csv,portfolio_id,text,Strategy key (PFnn),PF01
+portfolio_master.csv,portfolio_name,text,Strategy name,Large Cap Core
+portfolio_master.csv,portfolio_type,text,Type,PMS_STRATEGY
+portfolio_master.csv,strategy_description,text,Strategy,"Concentrated large-cap equity, buy and hold"
+portfolio_master.csv,asset_class_focus,text,Primary asset class,EQUITY
+portfolio_master.csv,pm_user_id,text,Portfolio manager (users.user_id),U001
+portfolio_master.csv,benchmark_id,text,Benchmark key,BM_LC
+portfolio_master.csv,inception_date,date,Strategy inception,2019-04-01
+portfolio_master.csv,base_currency,text,Currency,INR
+portfolio_master.csv,management_fee_pct_pa,number,Annual management fee %,1.5
+portfolio_master.csv,performance_fee_pct,number,Performance fee % above hurdle,0
+portfolio_master.csv,hurdle_rate_pct,number,Hurdle rate %,0
+portfolio_master.csv,min_investment_inr,number,Minimum investment (SEBI PMS minimum INR 50 lakh),5000000
+portfolio_master.csv,target_cash_pct,number,Target cash %,3.0
+portfolio_master.csv,status,text,Record status,ACTIVE
+portfolio_master.csv,sebi_strategy_type,text,Discretionary / Non-discretionary,Discretionary
+portfolio_master.csv,source_id,text,Originating source (source_systems.source_id),SRC_PMS
+portfolio_mandate_rules.csv,rule_id,text,Mandate rule key,MR001
+portfolio_mandate_rules.csv,portfolio_id,text,Strategy key (PFnn),PF01
+portfolio_mandate_rules.csv,rule_type,text,Rule type,MAX_SINGLE_SECURITY_PCT
+portfolio_mandate_rules.csv,scope_type,text,What the rule applies to,SECURITY
+portfolio_mandate_rules.csv,scope_value,text,Specific value or * for each,*
+portfolio_mandate_rules.csv,operator,text,<= or >=,<=
+portfolio_mandate_rules.csv,limit_pct,number,Limit in % where applicable,12.0
+portfolio_mandate_rules.csv,severity,text,"HARD = breach, SOFT = warning",HARD
+portfolio_mandate_rules.csv,effective_date,date,Effective from,2024-04-01
+portfolio_mandate_rules.csv,source_document,text,Where the rule comes from,Large Cap Core - Disclosure Document & PMS Agreement Schedule
+instrument_master.csv,isin,text,"ISIN (real; NSE / AMFI sourced, check digit verified)",INE064F01017
+instrument_master.csv,symbol,text,NSE symbol; AMFI scheme code prefixed MF for mutual funds,HDFCBANK
+instrument_master.csv,exchange,text,Listing venue,NSE
+instrument_master.csv,instrument_name,text,Instrument name,HDFC Bank Limited Equity Shares
+instrument_master.csv,instrument_type,text,Instrument type,EQUITY_SHARE
+instrument_master.csv,asset_class,text,Asset class,EQUITY
+instrument_master.csv,sub_asset_class,text,Sub asset class,Large Cap Equity
+instrument_master.csv,sector,text,Sector,Financial Services
+instrument_master.csv,industry,text,Industry,Private Sector Bank
+instrument_master.csv,market_cap_category,text,SEBI size bucket,LARGE
+instrument_master.csv,issuer_id,text,Issuer key,ISS001
+instrument_master.csv,currency,text,Currency,INR
+instrument_master.csv,face_value,number,Face value (bonds quoted per 100 face),1
+instrument_master.csv,lot_size,number,Trading lot,1
+instrument_master.csv,listing_date,date,Listing / issue date (NSE),1995-11-08
+instrument_master.csv,coupon_rate_pct,number,Annual coupon %,7.06
+instrument_master.csv,coupon_frequency,text,Coupon frequency,SEMI_ANNUAL
+instrument_master.csv,maturity_date,date,Maturity,2028-04-10
+instrument_master.csv,credit_rating,text,Rating (SOV for G-secs),SOV
+instrument_master.csv,rating_agency,text,Agency (issuer long-term rating as publicly known; not re-verified),SYNTH-RATINGS
+instrument_master.csv,amc_name,text,Fund house (real),HDFC Mutual Fund
+instrument_master.csv,scheme_category,text,SEBI scheme category,Liquid Fund
+instrument_master.csv,plan,text,Direct / Regular,DIRECT
+instrument_master.csv,option,text,Growth / IDCW,GROWTH
+instrument_master.csv,status,text,Record status,ACTIVE
+instrument_master.csv,source_id,text,Originating source (source_systems.source_id),SRC_MKT
+instrument_master.csv,last_updated,text,Timestamp of last update,2026-11-29T09:00:00+05:30
+issuer_master.csv,issuer_id,text,Issuer key,ISS001
+issuer_master.csv,issuer_name,text,Issuer legal name (NSE),HDFC Bank Limited
+issuer_master.csv,issuer_type,text,Issuer type,LISTED_COMPANY
+issuer_master.csv,cin,text,Corporate Identification Number (blank: not sourced),
+issuer_master.csv,lei,text,Legal Entity Identifier (blank: not sourced),
+issuer_master.csv,sector,text,Sector,Financial Services
+issuer_master.csv,industry,text,Industry,Private Sector Bank
+issuer_master.csv,country,text,Country,IN
+issuer_master.csv,parent_issuer_id,text,Parent issuer if a subsidiary,ISS001
+issuer_master.csv,group_name,text,Business group,HDFC Group
+issuer_master.csv,listing_status,text,Listed or not,LISTED
+issuer_master.csv,nse_symbol,text,NSE symbol,HDFCBANK
+issuer_master.csv,incorporation_year,number,Year (blank: not sourced),
+issuer_master.csv,source_id,text,Originating source (source_systems.source_id),SRC_MKT
+issuer_master.csv,last_updated,text,Timestamp of last update,2026-11-29T09:00:00+05:30
+benchmark_master.csv,benchmark_id,text,Benchmark key,BM_LC
+benchmark_master.csv,benchmark_name,text,Name,Nifty 50 (price return)
+benchmark_master.csv,asset_class,text,Asset class,EQUITY
+benchmark_master.csv,description,text,Description (price vs total return and any proxying is stated here),"NSE Nifty 50 price index (Yahoo Finance ^NSEI), rebased to 1000. PRICE return"
+benchmark_master.csv,index_type,text,PRICE_RETURN / TOTAL_RETURN / COMPOSITE,PRICE_RETURN
+benchmark_master.csv,base_date,date,Base date,2024-11-29
+benchmark_master.csv,base_value,number,Level on base date,1000
+benchmark_master.csv,currency,text,Currency,INR
+benchmark_master.csv,composite_definition,text,Components:weights for composite benchmarks,BM_LC:50;BM_BOND:50
+benchmark_master.csv,provider,text,Provider,NSE Indices (via Yahoo Finance)
+benchmark_master.csv,source_id,text,Originating source (source_systems.source_id),SRC_IDX
+benchmark_constituents.csv,as_of_date,date,Date the values apply to,2024-11-29
+benchmark_constituents.csv,benchmark_id,text,Benchmark key,BM_LC
+benchmark_constituents.csv,isin,text,ISIN (real),INE040A01034
+benchmark_constituents.csv,symbol,text,Exchange or short symbol,HDFCBANK
+benchmark_constituents.csv,weight_pct,number,Weight % (approximate market-cap weight within the instrument-master subset; not official index weights),9.8
+benchmark_constituents.csv,source_id,text,Originating source (source_systems.source_id),SRC_IDX
+ref_codes.csv,code_type,text,Code list,ASSET_CLASS
+ref_codes.csv,code,text,Allowed value,EQUITY
+ref_codes.csv,sort_order,number,Display order,1
+ref_trading_calendar.csv,date,date,Calendar date,2024-11-29
+ref_trading_calendar.csv,weekday,text,Day name,Friday
+ref_trading_calendar.csv,is_trading_day,text,Y/N,Y
+ref_trading_calendar.csv,holiday_name,text,Holiday,Christmas
+ref_trading_calendar.csv,exchange,text,Listing venue,NSE
+transactions.csv,txn_id,text,Transaction key,TXN000001
+transactions.csv,account_id,text,"Account key (ACCnnn = PMS, BNKnnn = bank)",ACC001
+transactions.csv,portfolio_id,text,Strategy key (PFnn),PF01
+transactions.csv,investor_id,text,Investor key (INVnnn),INV001
+transactions.csv,trade_date,date,Trade / booking date,2024-11-29
+transactions.csv,settlement_date,date,Settlement date (T+1 for trades),2024-11-29
+transactions.csv,txn_type,text,Transaction type,CAPITAL_INFLOW
+transactions.csv,isin,text,ISIN (real),INE040A01034
+transactions.csv,symbol,text,Exchange or short symbol,PRAGSOFT
+transactions.csv,quantity,number,Units (bonds: units of 100 face; corporate actions: units added),502.0
+transactions.csv,price,number,"Price per unit (bonds: dirty price per 100 face in transactions, clean price in holdings)",4381.0
+transactions.csv,gross_amount,number,"Quantity x price, or cash amount",40000000.0
+transactions.csv,brokerage,number,"Brokerage, INR",0.0
+transactions.csv,stt,number,"Securities Transaction Tax, INR",0.0
+transactions.csv,stamp_duty,number,"Stamp duty, INR",0.0
+transactions.csv,exchange_charges,number,"Exchange transaction charges, INR",0.0
+transactions.csv,gst,number,"GST on brokerage/charges/fees, INR",0.0
+transactions.csv,tds,number,"Tax deducted at source, INR",0.0
+transactions.csv,net_amount,number,"Signed cash impact on the account (+ in, - out)",40000000.0
+transactions.csv,ca_id,number,Linked corporate action,
+transactions.csv,narration,text,Free text,Initial corpus from BNK001
+transactions.csv,source_id,text,Originating source (source_systems.source_id),SRC_PMS
+transactions.csv,source_txn_ref,text,Reference in source system,ORB-100007
+holdings_pms.csv,as_of_date,date,Date the values apply to,2024-12-31
+holdings_pms.csv,account_id,text,"Account key (ACCnnn = PMS, BNKnnn = bank)",ACC001
+holdings_pms.csv,portfolio_id,text,Strategy key (PFnn),PF01
+holdings_pms.csv,investor_id,text,Investor key (INVnnn),INV001
+holdings_pms.csv,isin,text,ISIN (real),INE040A01034
+holdings_pms.csv,symbol,text,Exchange or short symbol,ANUPCONS
+holdings_pms.csv,quantity,number,Units (bonds: units of 100 face; corporate actions: units added),1019.0
+holdings_pms.csv,avg_cost,number,Average cost per unit incl. charges,2397.7574
+holdings_pms.csv,cost_value,number,"Total cost, INR",2443314.82
+holdings_pms.csv,price,number,"Price per unit (bonds: dirty price per 100 face in transactions, clean price in holdings)",2522.1
+holdings_pms.csv,price_date,date,Date of price used (earlier than as_of_date if price missing),2024-12-31
+holdings_pms.csv,market_value,number,"Quantity x price, INR",2570019.9
+holdings_pms.csv,accrued_interest,number,"Accrued interest, INR (bonds)",0.0
+holdings_pms.csv,total_value,number,Market value + accrued,2570019.9
+holdings_pms.csv,weight_pct,number,Weight %,6.388
+holdings_pms.csv,source_id,text,Originating source (source_systems.source_id),SRC_PMS
+custodian_holdings_raw.csv,Valuation Date,date,Custodian: valuation date DD-MM-YYYY,31-12-2024
+custodian_holdings_raw.csv,Client Code,text,Custodian: client code (map via account_master),TCS1397677
+custodian_holdings_raw.csv,ISIN Code,text,Custodian: ISIN,INE001B01018
+custodian_holdings_raw.csv,Security Name,text,Custodian: security name,ANUPAM CONSUMER EQUITY SHARES
+custodian_holdings_raw.csv,Holding Qty,number,Custodian: settled quantity,1019.0
+custodian_holdings_raw.csv,Free Qty,number,Custodian: unencumbered quantity,1019.0
+custodian_holdings_raw.csv,Pledged Qty,number,Custodian: pledged quantity,0
+custodian_holdings_raw.csv,Closing Price,number,Custodian: price,2522.1
+custodian_holdings_raw.csv,Valuation Amount (INR),number,Custodian: value excl. accrued,2570019.9
+cash_balances.csv,as_of_date,date,Date the values apply to,2024-12-31
+cash_balances.csv,account_id,text,"Account key (ACCnnn = PMS, BNKnnn = bank)",ACC001
+cash_balances.csv,balance_inr,number,"Balance, INR",950008.58
+cash_balances.csv,balance_basis,text,TRADE_DATE (PMS) / SETTLEMENT_DATE (custodian) / LEDGER (bank),TRADE_DATE
+cash_balances.csv,source_id,text,Originating source (source_systems.source_id),SRC_PMS
+market_prices.csv,price_date,date,Date of price used (earlier than as_of_date if price missing),2024-11-29
+market_prices.csv,isin,text,ISIN (real),INE040A01034
+market_prices.csv,symbol,text,Exchange or short symbol,HDFCBANK
+market_prices.csv,price_type,text,CLOSE / NAV / CLEAN_PRICE,CLOSE
+market_prices.csv,price,number,Price per unit. Equities/ETFs: split/bonus-adjusted close (Yahoo). Funds: NAV (AMFI via mfapi). Bonds: MODEL clean price per 100 face (source_id SRC_MODEL); dirty price in transactions,898.03
+market_prices.csv,accrued_interest_per_100,number,Accrued interest per 100 face (bonds),
+market_prices.csv,volume,number,Units traded,12235628
+market_prices.csv,currency,text,Currency,INR
+market_prices.csv,source_id,text,Originating source (SRC_MKT real public data; SRC_MODEL model-derived bond prices),SRC_MKT
+market_prices.csv,source_timestamp,text,When the source published it,2024-11-29T18:30:00+05:30
+benchmark_levels.csv,level_date,date,Date,2024-11-29
+benchmark_levels.csv,benchmark_id,text,Benchmark key,BM_LC
+benchmark_levels.csv,index_level,number,Index level,1000.0
+benchmark_levels.csv,source_id,text,Originating source (source_systems.source_id),SRC_IDX
+corporate_actions.csv,ca_id,text,Linked corporate action,CA0001
+corporate_actions.csv,isin,text,ISIN (real),INE040A01034
+corporate_actions.csv,symbol,text,Exchange or short symbol,MEGHTECH
+corporate_actions.csv,action_type,text,DIVIDEND / SPLIT / BONUS,DIVIDEND
+corporate_actions.csv,announcement_date,date,Announced,2025-01-21
+corporate_actions.csv,ex_date,date,Ex date,2025-02-18
+corporate_actions.csv,record_date,date,Record date,2025-02-18
+corporate_actions.csv,payment_date,date,Payment date (dividends: modelled as ex-date + 21 days; blank for splits/bonus),
+corporate_actions.csv,dividend_per_share,number,INR per share,43.9
+corporate_actions.csv,ratio_old,number,Ratio: old shares,1.0
+corporate_actions.csv,ratio_new,number,Ratio: new shares,5.0
+corporate_actions.csv,description,text,Description,Cash dividend
+corporate_actions.csv,source_id,text,Originating source (source_systems.source_id),SRC_MKT
+users.csv,user_id,text,User key,U001
+users.csv,full_name,text,Name,Ananya Rao
+users.csv,email,text,Contact email (synthetic domain),ananya.rao@demo-am.example
+users.csv,role_id,text,Role key,ROLE_PM
+users.csv,department,text,Department,Investments
+users.csv,status,text,Record status,ACTIVE
+users.csv,mfa_enabled,text,Y/N,Y
+users.csv,created_at,text,Created,2026-11-01T10:00:00+05:30
+users.csv,source_id,text,Originating source (source_systems.source_id),SRC_ADMIN
+roles.csv,role_id,text,Role key,ROLE_PM
+roles.csv,role_name,text,Role name,Portfolio Manager
+roles.csv,description,text,Description,"Manages assigned portfolios: holdings, performance, allocation, mandate checks"
+role_capabilities.csv,role_id,text,Role key,ROLE_PM
+role_capabilities.csv,capability,text,Capability,VIEW_INVESTOR_PII
+role_capabilities.csv,allowed,text,Y/N,Y
+user_permissions.csv,permission_id,text,Permission key,PM001
+user_permissions.csv,user_id,text,User key,U001
+user_permissions.csv,scope_type,text,What the rule applies to,PORTFOLIO
+user_permissions.csv,scope_id,text,"Portfolio or investor id, or * for all",PF01
+user_permissions.csv,access_level,text,READ / READ_WRITE / READ_APPROVE / ADMIN,READ_WRITE
+user_permissions.csv,pii_visible,text,Can see investor PII,Y
+user_permissions.csv,granted_by,text,Granted by user,U010
+user_permissions.csv,granted_at,text,Granted at,2026-11-01T10:00:00+05:30
+approval_policies.csv,policy_id,text,Policy key,AP01
+approval_policies.csv,action_type,text,DIVIDEND / SPLIT / BONUS,TWIN_ACTIVATION
+approval_policies.csv,description,text,Description,Activate a newly built or rebuilt investor Financial Twin
+approval_policies.csv,requester_roles,text,Roles that can request,ROLE_OPS;ROLE_RM
+approval_policies.csv,approver_roles,text,Roles that can approve,ROLE_RM;ROLE_COMPLIANCE
+approval_policies.csv,min_approvers,number,Approvals needed,1
+approval_policies.csv,condition,text,Extra condition,Approver must differ from uploader (maker-checker)
+approval_policies.csv,sla_hours,number,Target turnaround,24
+approval_policies.csv,in_mvp,text,Y if in MVP scope,Y
+action_permissions.csv,action,text,Action,ANSWER_QUESTION
+action_permissions.csv,ai_may_initiate,text,Y if SECUREA may start it,Y
+action_permissions.csv,requires_human_approval,text,Y if a human must approve,N
+action_permissions.csv,allowed_roles,text,Roles allowed,All roles with ASK_SECUREA
+action_permissions.csv,in_mvp,text,Y if in MVP scope,Y
+source_systems.csv,source_id,text,Originating source (source_systems.source_id),SRC_PMS
+source_systems.csv,source_name,text,Name,Orbit PMS
+source_systems.csv,source_type,text,Type,PMS
+source_systems.csv,data_provided,text,What it supplies,"Portfolios, accounts, transactions, holdings (trade-date basis)"
+source_systems.csv,sync_frequency,text,Frequency,DAILY
+source_systems.csv,delivery_format,text,Format,CSV via SFTP
+source_systems.csv,status,text,Record status,CONNECTED
+source_priority.csv,data_domain,text,Data domain,POSITIONS
+source_priority.csv,priority_rank,number,1 = wins,1
+source_priority.csv,source_id,text,Originating source (source_systems.source_id),SRC_CUST
+source_priority.csv,note,text,Note,Custodian is the book of record for settled positions; PMS used for trade-date views
+field_mappings.csv,mapping_id,text,Mapping key,FMAP001
+field_mappings.csv,source_id,text,Originating source (source_systems.source_id),SRC_CUST
+field_mappings.csv,source_file,text,Source file,custodian_holdings_raw.csv
+field_mappings.csv,source_field,text,Column in source file,Valuation Date
+field_mappings.csv,twin_entity,text,Twin entity,holding
+field_mappings.csv,twin_field,text,Twin field,holding.as_of_date
+field_mappings.csv,transform_rule,text,Transformation,Parse DD-MM-YYYY to ISO date
+field_mappings.csv,required,text,Y/N,Y
+expected_exceptions.csv,exception_id,text,Exception key,EX001
+expected_exceptions.csv,exception_category,text,Kind of issue,DUPLICATE_ENTITY
+expected_exceptions.csv,spec_ids,text,Requirements it exercises,FT-49; DI-16
+expected_exceptions.csv,file,text,File(s) involved,investor_master.csv
+expected_exceptions.csv,record_key,text,Where to find it,INV003 / INV016
+expected_exceptions.csv,description,text,Description,Same PAN on two investor records from different CRMs; name spelled differently and contact details differ.
+expected_exceptions.csv,expected_behaviour,text,What SECUREA should do,"Flag as probable duplicate, propose merge into INV003, keep INV016 values as history with source attribution."

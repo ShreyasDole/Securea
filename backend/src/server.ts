@@ -23,6 +23,8 @@ import * as twinCreate from "./routes/twin-create.js";
 import * as reports from "./routes/reports.js";
 import * as analytics from "./routes/analytics.js";
 import * as clientTwins from "./routes/client-twins.js";
+import * as desk from "./routes/desk.js";
+import * as decisions from "./routes/decisions.js";
 
 const app = Fastify({ logger: { level: "info" } });
 await app.register(cors, { origin: true });
@@ -40,14 +42,13 @@ await migrateDocuments();
 await migrateWriteLayer();
 await migrateTwinDrafts();
 
-for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins]) {
+for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions]) {
   await m.register(app);
 }
 
 await app.listen({ port: config.port, host: "0.0.0.0" });
 
-// Embedded Postgres cannot recover from a hard kill, so a normal stop closes the server and the database cleanly.
-// (A force-kill, e.g. `taskkill /F`, skips this and can corrupt .pgdata.)
+// A normal stop closes the HTTP server and the Postgres connection pool cleanly.
 let stopping = false;
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => {

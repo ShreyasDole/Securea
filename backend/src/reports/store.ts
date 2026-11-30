@@ -1,4 +1,5 @@
 // Stored reports and report schedules (schema app).
+import { ensureSchema } from "../db/migrate.js";
 import { q } from "../db/client.js";
 import type { ReportSpec, ReportType, StoredReport } from "./types.js";
 
@@ -6,18 +7,7 @@ let ready: Promise<void> | null = null;
 
 export function migrateReports(): Promise<void> {
   ready ??= (async () => {
-    await q("CREATE SCHEMA IF NOT EXISTS app");
-    await q("CREATE SEQUENCE IF NOT EXISTS app.report_seq");
-    await q(`CREATE TABLE IF NOT EXISTS app.reports (
-      report_id text PRIMARY KEY DEFAULT ('RPT' || lpad(nextval('app.report_seq')::text, 5, '0')),
-      report_type text NOT NULL, title text NOT NULL, scope_label text NOT NULL, owner_id text NOT NULL,
-      spec jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
-    await q("CREATE SEQUENCE IF NOT EXISTS app.report_schedule_seq");
-    await q(`CREATE TABLE IF NOT EXISTS app.report_schedules (
-      schedule_id text PRIMARY KEY DEFAULT ('SCH' || lpad(nextval('app.report_schedule_seq')::text, 4, '0')),
-      cron text NOT NULL, report_type text NOT NULL, scope jsonb NOT NULL DEFAULT '{}'::jsonb, period text,
-      owner_id text NOT NULL, active boolean NOT NULL DEFAULT true, last_run timestamptz, last_report_id text, last_error text,
-      created_at timestamptz NOT NULL DEFAULT now())`);
+    await ensureSchema(); // tables come from src/db/schema/005_reports.sql
   })().catch((e) => {
     ready = null;
     throw e;

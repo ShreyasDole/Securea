@@ -55,8 +55,7 @@ function val(v: string | undefined, t: Col["type"]) {
 }
 
 export async function loadAll(log: (s: string) => void = console.log) {
-  const db = await getDb();
-  await db.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+  const root = await getDb();
   const dict = dictionary();
   const files = fs
     .readdirSync(config.dataDir)
@@ -64,12 +63,16 @@ export async function loadAll(log: (s: string) => void = console.log) {
     .sort();
   const summary: Record<string, number> = {};
 
+  // The whole rebuild of the CSV-backed tables is one transaction: if anything fails, the previous data is still there.
+  await root.transaction(async (db) => {
+  await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+
   for (const f of files) {
     const rows = readCsv(path.join(config.dataDir, f));
     if (rows.length === 0) continue;
     const table = snake(f.replace(/\.csv$/, ""));
     const cols = inferColumns(f, rows, dict);
-    await db.exec(`CREATE TABLE ${table} (${cols.map((c) => `"${c.name}" ${c.type}`).join(", ")});`);
+    await db.query(`CREATE TABLE ${table} (${cols.map((c) => `"${c.name}" ${c.type}`).join(", ")});`);
     const per = Math.max(1, Math.floor(30000 / cols.length));
     for (let i = 0; i < rows.length; i += per) {
       const chunk = rows.slice(i, i + per);
@@ -99,10 +102,11 @@ export async function loadAll(log: (s: string) => void = console.log) {
     "CREATE INDEX ON custodian_holdings_raw (client_code, valuation_date)",
     "CREATE INDEX ON benchmark_levels (benchmark_id, level_date)",
   ];
-  for (const s of idx) await db.exec(s);
+  for (const s of idx) await db.query(s);
 
-  await db.exec(fs.readFileSync(new URL("./views.sql", import.meta.url), "utf8"));
+  await db.query(fs.readFileSync(new URL("./views.sql", import.meta.url), "utf8"));
   log("  views created");
+  });
   // Schema `app` (mutable Twin state) survives the rebuild; re-apply approved Twin edits on top of the fresh CSV data.
   const { migrate } = await import("./migrate.js");
   await migrate(log);

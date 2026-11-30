@@ -1,6 +1,7 @@
 // Document storage: files by content hash under backend/.uploads, metadata and results in app.documents.
 // The app schema survives `npm run load` (which rebuilds only the public schema), so uploads are not lost
 // when the dataset is reloaded.
+import { ensureSchema } from "../db/migrate.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -66,13 +67,7 @@ let ready: Promise<void> | null = null;
 /** Creates the app schema if needed and loads the seeded documents once. Safe to call any number of times. */
 export function migrateDocuments(): Promise<void> {
   ready ??= (async () => {
-    await q("CREATE SCHEMA IF NOT EXISTS app");
-    await q(`CREATE TABLE IF NOT EXISTS app.documents (
-      id text PRIMARY KEY, file_name text NOT NULL, sha256 text NOT NULL UNIQUE, mime text, size integer,
-      uploaded_by text, investor_id text, account_id text, doc_type text NOT NULL, period_start text, period_end text,
-      status text NOT NULL, source_id text, notes text, uploaded_at text, created_at text NOT NULL,
-      extraction jsonb, compare jsonb)`);
-    await q("CREATE INDEX IF NOT EXISTS documents_investor ON app.documents (investor_id)");
+    await ensureSchema(); // tables come from src/db/schema/002_documents.sql
     await seedDocuments();
   })().catch((e) => {
     ready = null;

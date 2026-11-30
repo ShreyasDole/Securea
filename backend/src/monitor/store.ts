@@ -1,5 +1,6 @@
 // Persistence for the live twin (schema app): per-investor snapshots and change events, and market intel
 // (fetched once per strategy and shared by every investor who holds it).
+import { ensureSchema } from "../db/migrate.js";
 import { createHash } from "node:crypto";
 import { q } from "../db/client.js";
 import type { Brief, InvestorState, MarketIntelItem, SeriesPoint, TwinEvent } from "./types.js";
@@ -8,27 +9,7 @@ let ready: Promise<void> | null = null;
 
 export function migrateMonitor(): Promise<void> {
   ready ??= (async () => {
-    await q("CREATE SCHEMA IF NOT EXISTS app");
-    // Superseded by the per-investor tables below (the first cut of the twin was keyed by strategy).
-    await q("DROP TABLE IF EXISTS app.twin_snapshots");
-    await q("DROP TABLE IF EXISTS app.twin_events");
-    await q(`CREATE TABLE IF NOT EXISTS app.client_snapshots (
-      snapshot_id bigserial PRIMARY KEY, investor_id text NOT NULL, state_hash text NOT NULL,
-      state jsonb NOT NULL, series jsonb NOT NULL DEFAULT '[]'::jsonb, brief jsonb,
-      health int NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), last_checked timestamptz NOT NULL DEFAULT now())`);
-    await q("CREATE INDEX IF NOT EXISTS client_snapshots_inv ON app.client_snapshots (investor_id, snapshot_id DESC)");
-    await q(`CREATE TABLE IF NOT EXISTS app.client_events (
-      event_id bigserial PRIMARY KEY, investor_id text NOT NULL, kind text NOT NULL, severity text NOT NULL,
-      title text NOT NULL, detail text NOT NULL, evidence jsonb, created_at timestamptz NOT NULL DEFAULT now())`);
-    await q("CREATE INDEX IF NOT EXISTS client_events_inv ON app.client_events (investor_id, event_id DESC)");
-    await q(`CREATE TABLE IF NOT EXISTS app.market_intel (
-      intel_id bigserial PRIMARY KEY, portfolio_id text, headline text NOT NULL, summary text NOT NULL,
-      sentiment text NOT NULL, impact text NOT NULL, affects jsonb NOT NULL DEFAULT '[]'::jsonb, source text,
-      sources jsonb NOT NULL DEFAULT '[]'::jsonb, source_match text, dedupe_key text NOT NULL, fetched_at timestamptz NOT NULL DEFAULT now(),
-      UNIQUE (dedupe_key))`);
-    await q("ALTER TABLE app.market_intel ADD COLUMN IF NOT EXISTS source_match text");
-    await q(`CREATE TABLE IF NOT EXISTS app.market_refresh (
-      portfolio_id text PRIMARY KEY, last_attempt timestamptz NOT NULL DEFAULT now(), last_ok timestamptz, status text, detail text)`);
+    await ensureSchema(); // tables come from src/db/schema/004_monitor.sql
   })().catch((e) => {
     ready = null;
     throw e;

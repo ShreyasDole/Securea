@@ -52,6 +52,7 @@ export async function register(app: FastifyInstance) {
   app.get("/api/clients", async (req) => {
     const p = await principalOf(req);
     requireCap(p, "VIEW_PORTFOLIO_DATA");
+    requireCap(p, "VIEW_INVESTOR_PII"); // named clients: roles without investor data work at portfolio level
     const allowed = new Set(await accessibleInvestors(p));
     const out: any[] = [];
     for (const id of await monitoredInvestors()) {
@@ -63,7 +64,12 @@ export async function register(app: FastifyInstance) {
         if (snap) {
           const [ev] = await listEvents(id, 1);
           out.push(summary(p, snap.state, { scope: "full", lastChecked: snap.lastChecked, latestEvent: ev ?? null }));
-        } else out.push({ investorId: id, scope: "full", pending: true });
+        } else {
+          // No stored snapshot yet (the monitor is still on its first pass): compute the twin live so the card is never blank.
+          const c = await computeInvestorState(id, await cachedFindings());
+          if (c) out.push(summary(p, c.state, { scope: "full", lastChecked: null, latestEvent: null, live: true }));
+          else out.push({ investorId: id, name: id, scope: "full", pending: true });
+        }
       } else {
         const c = await computeInvestorState(id, await cachedFindings(), a.mine.map((x) => x.accountId));
         if (c) out.push(summary(p, c.state, { scope: "partial", accountsVisible: a.mine.length, accountsTotal: a.all.length }));
@@ -75,6 +81,7 @@ export async function register(app: FastifyInstance) {
   app.get("/api/clients/:id/twin", async (req, reply) => {
     const p = await principalOf(req);
     requireCap(p, "VIEW_PORTFOLIO_DATA");
+    requireCap(p, "VIEW_INVESTOR_PII");
     const id = String((req.params as any).id).toUpperCase();
     const a = await access(p, id);
     if (!a) return reply.code(404).send({ error: `No monitored twin for ${id}.` });

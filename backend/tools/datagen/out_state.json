@@ -1,44 +1,44 @@
 {
  "unexplained": [
   {
-   "symbol": "BVENERGY",
-   "date": "2026-03-30",
-   "move_pct": 28.81,
+   "symbol": "CREDITACC",
+   "date": "2026-04-07",
+   "move_pct": 27.83,
    "window": 21
   },
   {
-   "symbol": "AGNIRENEW",
-   "date": "2026-03-17",
-   "move_pct": 23.0,
+   "symbol": "TCS",
+   "date": "2026-10-05",
+   "move_pct": 23.14,
    "window": 21
   },
   {
-   "symbol": "MAYURPNT",
-   "date": "2026-07-27",
-   "move_pct": 9.48,
+   "symbol": "KEI",
+   "date": "2025-02-27",
+   "move_pct": -21.03,
    "window": 1
   },
   {
-   "symbol": "NEELPIPE",
-   "date": "2025-04-23",
-   "move_pct": 7.44,
+   "symbol": "THANGAMAYL",
+   "date": "2026-06-04",
+   "move_pct": 15.13,
    "window": 1
   },
   {
-   "symbol": "GANGTEX",
-   "date": "2025-12-22",
-   "move_pct": 6.82,
+   "symbol": "LINDEINDIA",
+   "date": "2025-01-29",
+   "move_pct": 11.34,
    "window": 1
   },
   {
-   "symbol": "VAYULOG",
-   "date": "2026-05-05",
-   "move_pct": -6.33,
+   "symbol": "DIXON",
+   "date": "2026-05-13",
+   "move_pct": 9.73,
    "window": 1
   }
  ],
  "bad_events": [
-  "EV0062",
-  "EV0072"
+  "EV0061",
+  "EV0073"
  ]
 }

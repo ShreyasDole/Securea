@@ -79,6 +79,8 @@ export function scoreHealth(s: Pick<InvestorState, "mandate" | "returns" | "conc
     components.push({ name: "Hard-breach cap", delta: 69 - score, why: "a hard mandate breach cannot score as healthy" });
     score = 69;
   }
+  // Largest deduction first, so "main drag" (components[0]) is the biggest cost to the score. The cap row is a consequence, not a cause: it goes last.
+  components.sort((a, b) => (a.name === "Hard-breach cap" ? 1 : b.name === "Hard-breach cap" ? -1 : a.delta - b.delta));
   return { score, label: label(score), components };
 }
 

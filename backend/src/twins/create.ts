@@ -1,6 +1,7 @@
 // Create Twin (Workflow 1). A new investor is a TWIN_CREATE change set: rows for the investor, risk assessment,
 // goals, preferences, accounts and the RM's access are proposed together and reach the Twin only when the
 // activation is approved (policy AP01). Until then the draft lives in app.twin_drafts and nothing in the Twin changes.
+import { ensureSchema } from "../db/migrate.js";
 import { q } from "../db/client.js";
 import { config } from "../config.js";
 import { AccessDenied, can, type Principal } from "../auth/principal.js";
@@ -46,13 +47,7 @@ const TYPE_OF = (c: string) => (/huf/i.test(c) ? "HUF" : /trust/i.test(c) ? "TRU
 
 let ready: Promise<void> | null = null;
 export function migrateTwinDrafts(): Promise<void> {
-  ready ??= q(`CREATE SCHEMA IF NOT EXISTS app`)
-    .then(() =>
-      q(`CREATE TABLE IF NOT EXISTS app.twin_drafts (
-        id text PRIMARY KEY, investor_id text NOT NULL, name text, status text NOT NULL, change_set_id text, approval_request_id text,
-        input jsonb NOT NULL, document_ids jsonb NOT NULL DEFAULT '[]'::jsonb, created_by text, created_at text, updated_at text)`),
-    )
-    .then(() => undefined)
+  ready ??= ensureSchema() // table comes from src/db/schema/006_twin_drafts.sql
     .catch((e) => {
       ready = null;
       throw e;

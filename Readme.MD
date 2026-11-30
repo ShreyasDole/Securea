@@ -515,3 +515,21 @@ The next build steps follow the report's roadmap (Phases 1 to 5): backend founda
 19. Microsoft, "Working with Excel in Microsoft Graph." <https://learn.microsoft.com/graph/api/resources/excel?view=graph-rest-1.0>
 20. DealCloud, "DealCloud API documentation." <https://api.docs.dealcloud.com/docs>
 21. DealCloud, "DealCloud API guides." <https://api.docs.dealcloud.com/guides>
+
+## Run with Docker
+
+Needs Docker Desktop running and PostgreSQL reachable on the host (the `Securea` database from `backend/.env`).
+
+```
+docker compose up -d --build     # builds both images; the backend applies migrations and loads backend/data on first run
+docker compose logs -f backend
+docker compose down
+```
+
+- Frontend: http://localhost:3000, API: http://localhost:4000. Stop `npm run dev` first, or set `BACKEND_PORT` / `FRONTEND_PORT`.
+- The frontend is a pre-compiled production build, so pages load immediately instead of compiling on first visit.
+- Postgres is not in the compose file: the containers reach your own server as `host.docker.internal` (PG_HOST is overridden; the other PG_* values come from `backend/.env`).
+- `backend/data` is mounted read-only. Reload the dataset deliberately with `docker compose run --rm backend npm run load`.
+- If the backend cannot connect, allow the Docker network in `pg_hba.conf` (a `host all all 172.16.0.0/12 scram-sha-256` line) and reload Postgres.
+- After changing code, rebuild with `docker compose up -d --build`. `NEXT_PUBLIC_API_URL` is baked into the frontend at build time.
+

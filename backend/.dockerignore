@@ -1,0 +1,16 @@
+node_modules
+.env
+.env.*
+!.env.example
+.pgdata
+.pgdata.*
+.uploads
+.scratch
+data
+test
+scripts
+tools
+README.md
+Dockerfile
+.dockerignore
+*.log

@@ -34,7 +34,7 @@ export default function TopBar() {
         <nav aria-label="Primary" className="flex items-center gap-1 rounded-full border border-line bg-white/85 p-1 shadow-chip backdrop-blur">
           {[
             { href: "/", label: "Ask SECUREA", on: !inWorkbench },
-            { href: "/workbench/twin", label: "Workbench", on: inWorkbench },
+            { href: "/workbench", label: "Workbench", on: inWorkbench },
           ].map((t) => (
             <Link
               key={t.href}

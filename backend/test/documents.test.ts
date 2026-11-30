@@ -33,7 +33,7 @@ before(async () => {
 });
 after(async () => {
   await closeDb();
-  iso.cleanup();
+  await iso.cleanup();
 });
 
 async function compareSeed(docId: string) {

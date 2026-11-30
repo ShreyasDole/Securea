@@ -36,7 +36,8 @@ export async function refreshMarket(force = false, only?: string[]): Promise<Map
   return out;
 }
 
-export async function runInvestor(investorId: string, findings: Finding[], newIntel: Map<string, MarketIntelItem[]> = new Map()): Promise<ClientRun | null> {
+export async function runInvestor(investorId: string, findings: Finding[], newIntel: Map<string, MarketIntelItem[]> = new Map(), opts: { narrate?: boolean } = {}): Promise<ClientRun | null> {
+  const narrate = opts.narrate !== false;
   const computed = await computeInvestorState(investorId, findings);
   if (!computed) return null;
   const { state, series } = computed;
@@ -59,10 +60,10 @@ export async function runInvestor(investorId: string, findings: Finding[], newIn
   const intel = await listIntelFor(portfolioIds);
 
   if (same && latest) {
-    if (intelChanged) await updateBrief(latest.id, await buildBrief(state, series, intel));
+    if (intelChanged) await updateBrief(latest.id, await buildBrief(state, series, intel, { narrate }));
     else await touchSnapshot(latest.id);
   } else {
-    await insertSnapshot(state, series, await buildBrief(state, series, intel));
+    await insertSnapshot(state, series, await buildBrief(state, series, intel, { narrate }));
     events.unshift(...diffStates(latest?.state ?? null, state));
   }
   if (events.length) {
@@ -73,7 +74,7 @@ export async function runInvestor(investorId: string, findings: Finding[], newIn
   return { investorId, changed: !same, events: events.length, health: state.health.score };
 }
 
-export async function runAll(opts: { forceMarket?: boolean; market?: boolean } = {}): Promise<ClientRun[]> {
+export async function runAll(opts: { forceMarket?: boolean; market?: boolean; narrate?: boolean } = {}): Promise<ClientRun[]> {
   if (monitorStatus.running) return [];
   monitorStatus.running = true;
   const t0 = Date.now();
@@ -85,7 +86,7 @@ export async function runAll(opts: { forceMarket?: boolean; market?: boolean } =
     const out: ClientRun[] = [];
     for (const id of await monitoredInvestors()) {
       try {
-        const r = await runInvestor(id, findings, newIntel);
+        const r = await runInvestor(id, findings, newIntel, { narrate: opts.narrate });
         if (r) out.push(r);
       } catch (e: any) {
         console.error(`twin monitor: ${id} failed: ${e.message}`);
@@ -131,7 +132,18 @@ export function startMonitor(log: (s: string) => void = () => {}) {
       log(`twin monitor error: ${e.message}`);
     }
   };
-  setTimeout(tick, 2_000).unref();
+  // First pass is rules-only (no market read, no LLM narrative) so every twin has a snapshot within seconds of startup;
+  // the regular ticks then add market intel and narratives as things change.
+  const first = async () => {
+    try {
+      const r = await runAll({ market: false, narrate: false });
+      if (r.length) log(`twin monitor: initial pass, ${r.length} twins (${monitorStatus.lastDurationMs}ms)`);
+    } catch (e: any) {
+      log(`twin monitor error: ${e.message}`);
+    }
+    setTimeout(tick, 5_000).unref();
+  };
+  setTimeout(first, 1_000).unref();
   timer = setInterval(tick, MONITOR_MS);
   timer.unref();
 }

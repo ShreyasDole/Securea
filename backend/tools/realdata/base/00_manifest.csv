@@ -1,0 +1,34 @@
+file,group,description,spec_ids,source_id,main_roles,rows,period
+investor_master.csv,A. Master,One row per investor (plus one planted duplicate),"FT-01, FT-02, FT-49",SRC_CRM / SRC_CRM_LEGACY,"RM, Compliance, Ops",16,
+investor_financial_profile.csv,A. Master,"Income, assets, liabilities, net worth by as-of date","FT-03, FT-09, FT-55",SRC_CRM / SRC_UPLOAD,RM,31,
+investor_goals.csv,A. Master,"Financial goals with target amount, date and priority","FT-04, FT-06, CV-23",SRC_CRM,RM,21,
+investor_risk_profile.csv,A. Master,Risk assessments incl. history (is_current flags the latest),"FT-05, FT-09, CV-24",SRC_CRM,"RM, Compliance",17,
+investor_preferences.csv,A. Master,"Exclusions, asset-class limits and ESG preferences",FT-07,SRC_CRM,"RM, PM, Compliance",12,
+investor_relationships.csv,A. Master,"Spouse, family group, karta, nominees, POA, signatories","FT-08, FT-48",SRC_CRM,RM,16,
+account_master.csv,A. Master,PMS accounts (linked to a portfolio strategy) and bank accounts,"FT-11, FT-17",SRC_PMS / SRC_BANK,"Ops, PM, RM",35,
+account_holders.csv,A. Master,Who owns or operates each account,FT-12,SRC_PMS / SRC_BANK,"RM, Compliance",37,
+portfolio_master.csv,A. Master,"The 5 PMS strategies: PM, benchmark, fees","FT-18, FT-28",SRC_PMS,PM,5,
+portfolio_mandate_rules.csv,A. Master,Investment limits per strategy,"FT-29, FA-14",SRC_PMS,"PM, Compliance",19,
+instrument_master.csv,A. Master,"60 real instruments: 40 NSE equities, 4 G-secs and 4 AAA bonds (NSE-listed ISINs), 8 direct-plan mutual funds, 4 ETFs","FT-31, FT-32, FT-38",SRC_MKT,All,60,
+issuer_master.csv,A. Master,"Issuers (legal names from NSE) incl. Government of India, AMCs, bond issuers and one parent/subsidiary link (HDFC Bank / HDFC Life)","FT-40, FT-43",SRC_MKT,Analyst,43,
+benchmark_master.csv,A. Master,"5 benchmarks: Nifty 50, Nifty 500, a Nifty Midsmallcap 400 proxy (all PRICE return, not TRI), a model bond index and a 50:50 composite","FT-28, FT-39, DI-04",SRC_IDX,PM,5,
+benchmark_constituents.csv,A. Master,"Benchmark weights at start and each quarter-end (subset of real index members in the instrument master, approximate market-cap weights)",FT-39,SRC_IDX,"PM, Analyst",808,
+ref_codes.csv,A. Master,Allowed values for coded fields,FT-50,Internal,Ops,109,
+ref_trading_calendar.csv,A. Master,Every calendar day with NSE trading flag (from the real Nifty 50 trading days); holiday names only where known,FT-50,Internal,Ops,729,
+transactions.csv,B. Time series,"Full ledger: inflows, trades re-priced at real closes, dividends, coupons, fees (prices on today's split/bonus-adjusted share basis)","FT-14, FT-36, FA-03",SRC_PMS,"PM, RM, Ops",1405,2024-11-29 to 2026-11-27
+holdings_pms.csv,B. Time series,"Month-end positions per account, trade-date basis, with cost and value (real closes)","FT-19, FT-26, FT-53",SRC_PMS,"PM, RM",7252,2024-11-29 to 2026-11-27
+custodian_holdings_raw.csv,B. Time series,Month-end custodian positions in the custodian's own layout (needs field mapping),"DI-02, DI-14, DI-18",SRC_CUST,Ops,7251,2024-11-29 to 2026-11-27
+cash_balances.csv,B. Time series,"Month-end cash: PMS (trade date), custodian (settlement) and bank ledger","FT-13, FT-24",SRC_PMS / SRC_CUST / SRC_BANK,"Ops, PM",1295,2024-11-29 to 2026-11-27
+market_prices.csv,B. Time series,"Daily split/bonus-adjusted closes (Yahoo Finance), mutual fund NAVs (AMFI via mfapi.in) and MODEL-derived bond clean prices (source SRC_MODEL) with accrued interest","FT-33, DI-03",SRC_MKT,All,29760,2024-11-29 to 2026-11-27
+benchmark_levels.csv,B. Time series,Daily benchmark index levels (base 1000): real NSE price indices; bond/hybrid levels are model-derived,"FA-04, DI-04",SRC_IDX,PM,,2024-11-29 to 2026-11-27
+corporate_actions.csv,B. Time series,Real dividends (Yahoo Finance events; payment date modelled) and the splits / bonus issues of the period,FT-34,SRC_MKT,"Ops, PM",43,2024-11-29 to 2026-11-27
+users.csv,D. Platform,10 users across 6 roles,GV-01,SRC_ADMIN,Admin,10,
+roles.csv,D. Platform,The 6 roles,GV-02,SRC_ADMIN,Admin,6,
+role_capabilities.csv,D. Platform,Role x capability matrix (Y/N),"GV-02, GV-09",SRC_ADMIN,"Admin, Compliance",108,
+user_permissions.csv,D. Platform,Which investors/portfolios each user may see,"GV-03, GV-04, GV-05",SRC_ADMIN,"Admin, Compliance",27,
+approval_policies.csv,D. Platform,"What needs approval, who requests and who approves","GV-08, GV-17",SRC_ADMIN,Compliance,9,
+action_permissions.csv,D. Platform,Which actions the AI may start and which need a human,"GV-09, CV-63",SRC_ADMIN,Compliance,16,
+source_systems.csv,D. Platform,Connected sources (market data is public data; bond prices are model-derived),"WB-13, DI-01..10",SRC_ADMIN,"Ops, Admin",9,
+source_priority.csv,D. Platform,Which source wins per data domain,"WB-22, FT-55",SRC_ADMIN,Ops,15,
+field_mappings.csv,D. Platform,Custodian file columns -> Financial Twin fields,"DI-14, WB-17",SRC_ADMIN,Ops,9,
+expected_exceptions.csv,E. Test key,"Answer key: every planted or computed data-quality issue, break and breach","DI-15..18, FT-49, FT-55, FA-14",Generator,QA / Engineering,21,

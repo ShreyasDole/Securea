@@ -66,108 +66,104 @@ for cand in sorted(monthly, key=lambda c: -c[0]):
 chosen.sort(key=lambda c: -c[0])
 UNEXPLAINED_IDX = {6, 14, 22, 30, 41, 52}
 
-# ---------------------------------------------------------------- text templates
-UP = {
-    "EARNINGS": ["{n} reports {p:.0f}% jump in quarterly profit, beats street estimates", "{n} posts record quarter; management raises full-year guidance"],
-    "REGULATORY": ["{n} receives key regulatory clearance for {thing}", "Regulator closes inquiry into {n} with no adverse finding"],
-    "MANAGEMENT": ["{n} appoints industry veteran as CEO; strategy reiterated", "{n} promoters raise stake through open-market purchase"],
-    "SECTOR": ["{sec} stocks rally on stronger demand outlook; {n} among top gainers", "Brokerages upgrade {sec} sector; {n} target prices lifted"],
-    "RATING_CHANGE": ["Ratings agency upgrades outlook on {n} to positive", "{n} credit rating reaffirmed with positive bias"],
-}
-DOWN = {
-    "EARNINGS": ["{n} misses estimates as margins contract; shares slide", "{n} cuts full-year guidance after weak quarter"],
-    "REGULATORY": ["Regulator issues show-cause notice to {n} over {thing}", "{n} faces penalty for compliance lapse in {thing}"],
-    "MANAGEMENT": ["{n} CFO resigns with immediate effect", "{n} promoter sells stake via block deal"],
-    "SECTOR": ["{sec} stocks fall on weak demand signals; {n} among top losers", "Brokerages cut {sec} estimates; {n} target prices trimmed"],
-    "RATING_CHANGE": ["Ratings agency downgrades outlook on {n} to negative", "{n} placed on rating watch with negative implications"],
-}
-THING = {"Information Technology": "a large platform licence", "Financial Services": "digital lending practices", "Oil Gas & Consumable Fuels": "a new refinery unit",
-         "Power": "a renewable capacity expansion", "Healthcare": "a key product approval", "Fast Moving Consumer Goods": "labelling norms",
-         "Automobile and Auto Components": "emission standards", "Metals & Mining": "a mining lease renewal", "Telecommunication": "spectrum payments",
-         "Capital Goods": "a defence order", "Construction Materials": "a plant expansion", "Chemicals": "an effluent norm", "Realty": "a project approval",
-         "Consumer Durables": "import duties", "Services": "a port concession", "Textiles": "export incentives", "": "a licence renewal"}
-AGENCY = "Meridian Ratings (synthetic)"
+# ---------------------------------------------------------------- factual, data-derived events (no invented company news)
+LC = {x["level_date"]: float(x["index_level"]) for x in rd("benchmark_levels.csv") if x["benchmark_id"] == "BM_LC"}
+LCD = sorted(LC)
+DIVS = collections.defaultdict(list)
+for _c in rd("corporate_actions.csv"):
+    if _c["action_type"] == "DIVIDEND":
+        DIVS[_c["symbol"]].append((_c["ex_date"], float(_c["dividend_per_share"])))
+SRC_DERIVED = "DERIVED_FROM_MARKET_DATA"
 
 
-def pick_type(r, sym, up):
-    sec = by_sym[sym]["sector"]
-    pool = ["EARNINGS"] * 4 + ["REGULATORY"] * 2 + ["MANAGEMENT"] * 2 + ["SECTOR"] * 2
-    if "Financial" in sec:
-        pool += ["RATING_CHANGE"] * 2
-    return r.choice(pool)
-
-
-def mk_event(r, n, sym, date, mv, win):
-    up = mv > 0
-    et = pick_type(r, sym, up)
-    sec = by_sym[sym]["sector"] or "Mid-cap"
-    name = issuers[by_sym[sym]["issuer_id"]]["issuer_name"]
-    pool = (UP if up else DOWN)[et]
-    head = r.choice(pool).format(n=name, p=abs(mv) * 100 * 0.6 + 8, sec=sec, thing=THING.get(by_sym[sym]["sector"], "a licence renewal"))
-    mag = min(1.0, abs(mv) * 3.2)
-    window = "in a single session" if win == 1 else "over the following month"
-    summ = (f"Shares of {name} {'rose' if up else 'fell'} {abs(mv) * 100:.1f}% {window} (split/bonus adjusted). "
-            f"Analysts linked the move to this development. SYNTHETIC EVENT generated to explain a price move in the demo dataset.")
-    hp = holders(sym, date)
-    return dict(event_id=f"EV{n:04d}", event_date=date, published_at=f"{date}T0{r.randint(6, 8)}:{r.randint(10, 55)}:00{TS}", scope="INSTRUMENT",
-                isin=by_sym[sym]["isin"], symbol=sym, issuer_id=by_sym[sym]["issuer_id"], sector=by_sym[sym]["sector"], event_type=et,
-                headline=head, summary=summ, sentiment=round(mag if up else -mag, 2), price_move_pct=round(mv * 100, 2), move_window_days=win,
-                affected_portfolios=";".join(hp), source="SYNTHETIC_NEWSFEED", is_synthetic="Y",
-                impact_note=(f"Held in {', '.join(hp)}." if hp else "Not held in any PMS strategy at the time."))
+def bm_move(d0, d1):
+    a = LC[max(x for x in LCD if x <= d0)]
+    b = LC[max(x for x in LCD if x <= d1)]
+    return (b / a - 1) * 100
 
 
 def N(sym):
-    return issuers[by_sym[sym]["issuer_id"]]["issuer_name"].replace(" Ltd", "")
+    return issuers[by_sym[sym]["issuer_id"]]["issuer_name"].replace(" Limited", "").replace(" Ltd", "")
+
+
+def mk_event(n, sym, date, mv, win):
+    """A price-move item built only from market_prices / corporate_actions / benchmark_levels."""
+    ds = SER[sym][0]
+    k = ds.index(date)
+    start = ds[k - win] if win > 1 and k - win >= 0 else (ds[k - 1] if k else date)
+    rel = bm_move(start, date)
+    up = mv > 0
+    ex = [f"{d_}: ex-dividend INR {a:g} per share." for d_, a in DIVS.get(sym, []) if start < d_ <= date]
+    if win == 1:
+        head = f"{N(sym)} {'rose' if up else 'fell'} {abs(mv) * 100:.1f}% on {date} vs Nifty 50 {rel:+.1f}%"
+        window = f"on {date}"
+    else:
+        head = f"{N(sym)} {'rose' if up else 'fell'} {abs(mv) * 100:.1f}% over the {win} trading days to {date} vs Nifty 50 {rel:+.1f}%"
+        window = f"over the {win} trading days {start} to {date}"
+    summ = (f"Derived from market_prices (split/bonus-adjusted closes): {sym} moved {mv * 100:+.2f}% {window} versus Nifty 50 {rel:+.2f}%. "
+            + (" ".join(ex) + " " if ex else "") + "This is a data-derived price-move note, not a news report: no cause is attributed.")
+    mag = min(1.0, abs(mv) * 3.2)
+    hp = holders(sym, date)
+    return dict(event_id=f"EV{n:04d}", event_date=date, published_at=f"{date}T18:45:00{TS}", scope="INSTRUMENT", isin=by_sym[sym]["isin"], symbol=sym, issuer_id=by_sym[sym]["issuer_id"],
+                sector=by_sym[sym]["sector"], event_type="PRICE_MOVE", headline=head, summary=summ, sentiment=round(mag if up else -mag, 2), price_move_pct=round(mv * 100, 2),
+                move_window_days=win, affected_portfolios=";".join(hp), source=SRC_DERIVED, is_synthetic="N",
+                impact_note=(f"Held in {', '.join(hp)}." if hp else "Not held in any PMS strategy at the time."))
 
 
 def gen_news():
-    r = rng("news")
     ev, unexplained, n = [], [], 0
     for i, (_, sym, date, mv, win) in enumerate(chosen):
         if i in UNEXPLAINED_IDX:
             unexplained.append(dict(symbol=sym, date=date, move_pct=round(mv * 100, 2), window=win))
             continue
         n += 1
-        ev.append(mk_event(r, n, sym, date, mv, win))
+        ev.append(mk_event(n, sym, date, mv, win))
 
-    def add(date, sym, et, head, summ, sent, scope="INSTRUMENT", sector="", note="", mv=None, win=None, pub=None):
+    def add(date, sym, et, head, summ, sent, scope="INSTRUMENT", sector="", note="", mv=None, win=None, source=SRC_DERIVED, synthetic="N"):
         nonlocal n
         n += 1
         i = by_sym.get(sym)
-        ev.append(dict(event_id=f"EV{n:04d}", event_date=date, published_at=pub or f"{date}T07:30:00{TS}", scope=scope,
-                       isin=i["isin"] if i else "", symbol=sym if i else "", issuer_id=i["issuer_id"] if i else "", sector=(i["sector"] if i else sector),
-                       event_type=et, headline=head, summary=summ + " (Synthetic event for demo purposes.)", sentiment=sent, price_move_pct=mv,
-                       move_window_days=win, affected_portfolios=";".join(holders(sym, date)) if i else "", source="SYNTHETIC_NEWSFEED",
-                       is_synthetic="Y", impact_note=note))
+        ev.append(dict(event_id=f"EV{n:04d}", event_date=date, published_at=f"{date}T07:30:00{TS}", scope=scope, isin=i["isin"] if i else "", symbol=sym if i else "",
+                       issuer_id=i["issuer_id"] if i else "", sector=(i["sector"] if i else sector), event_type=et, headline=head, summary=summ, sentiment=sent, price_move_pct=mv,
+                       move_window_days=win, affected_portfolios=";".join(holders(sym, date)) if i else "", source=source, is_synthetic=synthetic, impact_note=note))
 
-    # corporate actions that explain raw-price discontinuities
-    add("2025-09-18", "PRAGSOFT", "CORPORATE_ACTION", f"{N('PRAGSOFT')} shares turn ex-split (1:5)", "Face value subdivided 1:5. Raw price drops ~80% on ex-date; quantity held rises 5x, value unchanged.", 0.0, note="Not a loss: adjust prices for the split.")
-    add("2025-12-11", "PUSHPAKAV", "CORPORATE_ACTION", f"{N('PUSHPAKAV')} trades ex-bonus (1:1)", "One bonus share for each share held. Raw price halves on ex-date; value unchanged.", 0.0, note="Not a loss: adjust prices for the bonus.")
-    add("2026-03-12", "TARANGEL", "CORPORATE_ACTION", f"{N('TARANGEL')} trades ex-split (1:2)", "Face value subdivided 1:2. Raw price halves on ex-date; value unchanged.", 0.0, note="Not a loss: adjust prices for the split.")
-    # macro
-    add("2025-02-07", "", "MACRO", "Central bank cuts repo rate by 25 bps to 6.50%", "Policy easing cycle begins; bond yields ease at the front end.", 0.35, scope="MACRO", sector="Rates")
-    add("2025-06-06", "", "MACRO", "Central bank cuts repo rate by 25 bps to 6.25%", "Second cut of the cycle; liquidity stance remains accommodative.", 0.30, scope="MACRO", sector="Rates")
-    lc = {x["level_date"]: float(x["index_level"]) for x in rd("benchmark_levels.csv") if x["benchmark_id"] == "BM_LC"}
-    ld = sorted(lc)
-    big = sorted(((abs(lc[b] / lc[a] - 1), b, lc[b] / lc[a] - 1) for a, b in zip(ld, ld[1:])), reverse=True)[:5]
-    heads = ["Global risk-off hits Indian equities", "Large-cap index surges on foreign inflows", "Sharp sell-off on rate and currency worries", "Relief rally after policy clarity", "Broad market gap move on global cues"]
-    for k, (_, dte, mv) in enumerate(sorted(big, key=lambda x: x[1])):
-        add(dte, "", "MACRO", heads[k] if mv < 0 else heads[1], f"Large-cap benchmark moved {mv * 100:+.1f}% in one session.", round(max(-1, min(1, mv * 20)), 2), scope="MACRO", sector="Equity market", mv=round(mv * 100, 2), win=1)
-    # last-10-trading-day alerts on held names
-    add("2026-11-19", "PUSHPAKAV", "EARNINGS", f"{N('PUSHPAKAV')} Q2 FY27 profit up 38% year on year", "Quarterly PAT rose 38% on higher freight volumes; stock extended its two-week rally.", 0.7, mv=4.3, win=1, note="PUSHPAKAV is already above the 8% single-security cap in PF03 accounts.")
-    add("2026-11-25", "PUSHPAKAV", "MANAGEMENT", f"{N('PUSHPAKAV')} promoter pledges 2.1% stake with lender", "Promoter encumbrance rises to 11.4% of holding; company says funds are for group working capital.", -0.35, note="Position sizes in PF03 already breach mandate limit MR008.")
-    add("2026-11-25", "ARUNBANK", "REGULATORY", f"Central bank penalises {N('ARUNBANK')} INR 2.4 crore for KYC/AML lapses", "Penalty relates to customer due-diligence gaps; bank says no business restrictions imposed.", -0.55, note="Arunodaya Bank is above the 15% issuer cap in PF04 accounts ACC003, ACC017, ACC018.")
-    add("2026-11-26", "ARUN76030", "RATING_CHANGE", f"{AGENCY} places {N('ARUNBANK')} AAA bonds on watch with negative implications", "Watch placed pending clarity on regulatory action; instrument rating remains AAA until resolution.", -0.5, note="PF04 mandate requires min AA rating: not breached unless downgraded below AA.")
-    add("2026-11-26", "SURAKLIFE", "MANAGEMENT", f"{N('SURAKLIFE')} CEO to step down; board starts search", "Subsidiary of Arunodaya Group; interim leadership announced.", -0.3, note="ISS020 is a subsidiary of ISS001: group-level exposure matters.")
-    add("2026-11-20", "", "REGULATORY", "Securities regulator proposes tighter single-group exposure norms for PMS", "Consultation paper suggests group-level caps; comments due in 30 days.", -0.2, scope="SECTOR", sector="Financial Services")
+    # corporate actions from the actions table (prices in this dataset are already restated for them)
+    for c in rd("corporate_actions.csv"):
+        if c["action_type"] in ("SPLIT", "BONUS") and c["symbol"] in by_sym:
+            add(c["ex_date"], c["symbol"], "CORPORATE_ACTION", f"{N(c['symbol'])} ex-date for {c['action_type'].lower()} ({c['ratio_old']}:{c['ratio_new']})",
+                f"{c['description']}. Source: corporate_actions ({c['ca_id']}).", 0.0, note="Price series in this dataset are restated for this action; do not read the share-count change as a gain or loss.")
+    # macro: public RBI policy decisions (public record)
+    for d_, head, summ in [("2025-02-07", "RBI cuts the policy repo rate by 25 bps to 6.25%", "First cut of the easing cycle (MPC decision, public record)."),
+                           ("2025-04-09", "RBI cuts the policy repo rate by 25 bps to 6.00%", "MPC decision, public record."),
+                           ("2025-06-06", "RBI cuts the policy repo rate by 50 bps to 5.50%", "MPC decision, public record."),
+                           ("2025-12-05", "RBI cuts the policy repo rate by 25 bps to 5.25%", "MPC decision, public record.")]:
+        add(d_, "", "MACRO", head, summ, 0.3, scope="MACRO", sector="Rates", source="PUBLIC_RECORD_RBI_MPC", synthetic="N")
+    big = sorted(((abs(LC[b] / LC[a] - 1), b, LC[b] / LC[a] - 1) for a, b in zip(LCD, LCD[1:])), reverse=True)[:5]
+    for _, dte, mv in sorted(big, key=lambda x: x[1]):
+        add(dte, "", "MACRO", f"Nifty 50 moved {mv * 100:+.1f}% on {dte}", f"One of the five largest one-day moves of the Nifty 50 price index in the dataset window (benchmark_levels BM_LC): {mv * 100:+.2f}%.",
+            round(max(-1, min(1, mv * 20)), 2), scope="MACRO", sector="Equity market", mv=round(mv * 100, 2), win=1)
+    # last-10-trading-day notes on names that sit above a mandate cap (computed, not reported)
+    import calc_ref as C
+    names = collections.Counter()
+    for b in C.breaches(C.PMS_ACCOUNTS):
+        if b[2] == "MAX_SINGLE_SECURITY_PCT":
+            names[max(C.HOLD[(LAST, b[0])], key=lambda h: float(h["total_value"]))["symbol"]] += 1
+    for sym, cnt in names.most_common(3):
+        ds, a = SER[sym]
+        mv5 = a[ds[-1]] / a[ds[-6]] - 1
+        add(LAST, sym, "PRICE_MOVE", f"{N(sym)} {mv5 * 100:+.1f}% over 5 trading days to {LAST}; position above its mandate cap in {cnt} account(s)",
+            f"Derived: 5-day move {mv5 * 100:+.2f}% (split/bonus-adjusted closes) vs Nifty 50 {bm_move(ds[-6], LAST):+.2f}%. Mandate status computed from holdings_pms and portfolio_mandate_rules.",
+            round(max(-1, min(1, mv5 * 5)), 2), mv=round(mv5 * 100, 2), win=5, note=f"{cnt} account(s) hold {sym} above the single-security cap at {LAST} (see mandate check).")
     # planted bad rows (new-file exceptions)
     n += 1
     ev.append(dict(event_id=f"EV{n:04d}", event_date="2026-10-12", published_at=f"2026-10-12T09:00:00{TS}", scope="INSTRUMENT", isin="INE000Z01011", symbol="ZENITHPKG",
-                   issuer_id="", sector="", event_type="EARNINGS", headline="Zenith Packaging surges on order book", summary="Symbol not present in instrument master. (Synthetic.)",
-                   sentiment=0.6, price_move_pct=None, move_window_days=None, affected_portfolios="", source="SYNTHETIC_NEWSFEED", is_synthetic="Y", impact_note=""))
+                   issuer_id="", sector="", event_type="EARNINGS", headline="Test row: event for a symbol that is not in the instrument master", summary="Planted data-quality test row (fictional symbol). (Synthetic.)",
+                   sentiment=0.0, price_move_pct=None, move_window_days=None, affected_portfolios="", source="SYNTHETIC_NEWSFEED", is_synthetic="Y", impact_note=""))
     n += 1
-    ev.append(dict(event_id=f"EV{n:04d}", event_date="2026-12-05", published_at=f"2026-12-05T09:00:00{TS}", scope="INSTRUMENT", isin=by_sym["VISTINFO"]["isin"], symbol="VISTINFO",
-                   issuer_id="ISS005", sector="Information Technology", event_type="EARNINGS", headline="Vistaar Infotech to announce results", summary="Event dated after the data cut-off. (Synthetic.)",
+    infy = by_sym["INFY"]
+    ev.append(dict(event_id=f"EV{n:04d}", event_date="2026-12-05", published_at=f"2026-12-05T09:00:00{TS}", scope="INSTRUMENT", isin=infy["isin"], symbol="INFY",
+                   issuer_id=infy["issuer_id"], sector=infy["sector"], event_type="EARNINGS", headline="Test row: event dated after the data cut-off",
+                   summary="Planted data-quality test row: future-dated, no factual content. (Synthetic.)",
                    sentiment=0.0, price_move_pct=None, move_window_days=None, affected_portfolios="", source="SYNTHETIC_NEWSFEED", is_synthetic="Y", impact_note=""))
     ev.sort(key=lambda e: (e["event_date"], e["event_id"]))
     for k, e in enumerate(ev, 1):  # re-number in date order
