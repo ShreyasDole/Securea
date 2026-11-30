@@ -10,6 +10,28 @@ export type Block =
   | { type: "findings"; title: string; items: { category: string; key: string; severity: "high" | "medium" | "low"; summary: string }[] }
   | { type: "investor"; name: string; code: string; kind: string; kyc: string; risk: string; riskNote?: string; rm: string; netWorth: string; goals: string[]; flags: string[] }
   | { type: "proposal"; title: string; status: string; changes: { label: string; from: string; to: string }[]; checks: { label: string; ok: boolean }[]; note?: string }
+  | { type: "prices"; title: string; symbol: string; adjusted: boolean; data: { date: string; price: number; raw: number }[]; note: string }
+  | { type: "news"; title: string; items: { date: string; kind: string; headline: string; symbol?: string; sentiment?: number | null }[]; note: string }
+  | { type: "table"; title: string; columns: string[]; rows: (string | number | null)[][]; note?: string }
+  | {
+      type: "document";
+      /** The fields the existing card renders: file, type, period, who it matched, and one row per difference. */
+      file: string;
+      docType: string;
+      period: string;
+      matched: string;
+      fields: { label: string; value: string; status: "match" | "mismatch" | "new" }[];
+      /** Present on real documents (it is how the UI tells them from the old mock). */
+      documentId: string;
+      status: string;
+      asOf: string | null;
+      /** Lines that differ from the Twin, with the document's value and the Twin's. */
+      differences: { label: string; field: string; extracted: string | number | null; twin: string | number | null; status: string; note?: string }[];
+      matchedLines: number;
+      summary: { lines: number; quantityDiffs: number; priceDiffs: number; unknownEntities: number; missingInTwin: number; missingInDoc: number; mismatch: number; newItems: number };
+      notes: string[];
+      warnings: string[];
+    }
   | { type: "actions"; actions: QuickAction[] };
 
 export interface QuickAction {

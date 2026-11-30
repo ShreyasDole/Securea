@@ -5,6 +5,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Database, FileSpreadsheet, FileText, Plus, RefreshCw, Upload, X } from "lucide-react";
 import { Button, Panel, Pill } from "@/components/workbench/Parts";
 import { useApi } from "@/lib/use-api";
+import { uploadDocument, type UploadedDoc } from "@/lib/api-write";
+import { useUser } from "@/lib/user-context";
 
 const CATALOG = ["Portfolio management system", "Custodian", "Market data", "Benchmark provider", "CRM", "SharePoint", "Custom API"];
 
@@ -26,7 +28,21 @@ function health(src: Source, latest?: SyncLatest): { tone: "green" | "amber" | "
 
 export default function ConnectionsPage() {
   const [adding, setAdding] = useState(false);
-  const [dropped, setDropped] = useState<string[]>([]);
+  const { userId, me } = useUser();
+  const [uploads, setUploads] = useState<{ key: number; name: string; pct: number; doc?: UploadedDoc; error?: string }[]>([]);
+  const canUpload = !!me?.capabilities.includes("UPLOAD_DATA");
+
+  // Each file is uploaded for real: stored, read, matched to an investor and compared with the Twin.
+  const addFiles = (files: File[]) => {
+    for (const f of files.slice(0, 10)) {
+      const key = Date.now() + Math.random();
+      setUploads((u) => [...u, { key, name: f.name, pct: 0 }]);
+      const set = (fn: (x: (typeof uploads)[number]) => (typeof uploads)[number]) => setUploads((u) => u.map((x) => (x.key === key ? fn(x) : x)));
+      uploadDocument(f, userId, (pct) => set((x) => ({ ...x, pct })))
+        .then((doc) => set((x) => ({ ...x, pct: 100, doc })))
+        .catch((e) => set((x) => ({ ...x, error: e.message })));
+    }
+  };
   const sources = useApi<Source[]>("/api/workbench/connections");
   const sync = useApi<SyncInfo>("/api/workbench/sync");
   const mappings = useApi<Mapping[]>("/api/workbench/field-mappings");
@@ -81,26 +97,37 @@ export default function ConnectionsPage() {
         <Panel title="Upload documents and data">
           <label
             onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); setDropped((d) => [...d, ...Array.from(e.dataTransfer.files).map((f) => f.name)]); }}
+            onDrop={(e) => { e.preventDefault(); if (canUpload) addFiles(Array.from(e.dataTransfer.files)); }}
             className="flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/30 px-6 py-8 text-center transition focus-within:ring-2 focus-within:ring-brand-300 hover:bg-brand-50/60"
           >
             <Upload className="text-brand-500" />
-            <span className="mt-3 text-sm font-medium text-ink">Drop PDF, Excel or CSV files</span>
-            <span className="mt-1 text-xs text-ink-3">or click to browse. Files are validated before they reach the Twin.</span>
-            <input type="file" multiple accept=".pdf,.xlsx,.xls,.csv" className="sr-only" onChange={(e) => setDropped((d) => [...d, ...Array.from(e.target.files ?? []).map((f) => f.name)])} />
+            <span className="mt-3 text-sm font-medium text-ink">Drop PDF or Excel files</span>
+            <span className="mt-1 text-xs text-ink-3">{canUpload ? "or click to browse. Each file is read and compared with the Twin; nothing changes until a person approves." : "Your role cannot upload documents."}</span>
+            <input type="file" multiple accept=".pdf,.xlsx" disabled={!canUpload} className="sr-only" onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
           </label>
-          {dropped.length > 0 && (
+          {uploads.length > 0 && (
             <ul className="mt-3 space-y-2">
-              {dropped.map((f, i) => (
-                <li key={f + i} className="flex items-center gap-2.5 rounded-xl bg-canvas px-3 py-2 text-sm text-ink-2">
-                  {/\.(xlsx?|csv)$/i.test(f) ? <FileSpreadsheet size={15} className="text-emerald-600" /> : <FileText size={15} className="text-brand-600" />}
-                  <span className="flex-1 truncate">{f}</span>
-                  <Pill tone="amber">Awaiting validation</Pill>
+              {uploads.map((u) => (
+                <li key={u.key} className="rounded-xl bg-canvas px-3 py-2 text-sm text-ink-2">
+                  <div className="flex items-center gap-2.5">
+                    {/\.xlsx$/i.test(u.name) ? <FileSpreadsheet size={15} className="text-emerald-600" /> : <FileText size={15} className="text-brand-600" />}
+                    <span className="flex-1 truncate">{u.name}</span>
+                    {u.error ? <Pill tone="red">Failed</Pill> : u.doc ? <Pill tone={u.doc.duplicate ? "gray" : "green"}>{u.doc.duplicate ? "Already uploaded" : u.doc.status.toLowerCase()}</Pill> : <Pill tone="amber">{u.pct}%</Pill>}
+                  </div>
+                  {!u.doc && !u.error && <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white" role="progressbar" aria-valuenow={u.pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-brand-500 transition-[width]" style={{ width: `${u.pct}%` }} /></div>}
+                  {u.error && <p role="alert" className="mt-1 text-xs text-rose-700">{u.error}</p>}
+                  {u.doc && (
+                    <p className="mt-1 text-xs text-ink-3">
+                      {u.doc.id} · {u.doc.docType.replace(/_/g, " ").toLowerCase()}{u.doc.investorId ? ` · ${u.doc.investorId}` : " · no investor matched"}
+                      {u.doc.comparison ? ` · ${u.doc.comparison.match} of ${u.doc.comparison.lines} lines match${u.doc.comparison.mismatch + u.doc.comparison.newItems > 0 ? `, ${u.doc.comparison.mismatch + u.doc.comparison.newItems} to review` : ""}` : ""}
+                    </p>
+                  )}
+                  {u.doc?.warnings.slice(0, 2).map((w) => <p key={w} className="mt-1 text-xs text-amber-700">{w}</p>)}
                 </li>
               ))}
             </ul>
           )}
-          <p className="mt-3 text-[11px] text-ink-3">Upload processing is not connected to the backend yet; files are only listed here.</p>
+          <p className="mt-3 text-[11px] text-ink-3">Open an investor in My Financial Twin to see their documents, or ask SECUREA to review one.</p>
         </Panel>
 
         <Panel title="Field mapping · Trident custodian file">

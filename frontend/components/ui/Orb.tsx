@@ -28,18 +28,11 @@ export default function Orb({ size = 84, state = "idle", className }: { size?: n
             transition={{ duration: 1.8, repeat: Infinity, delay: i * 0.9, ease: "easeOut" }}
           />
         ))}
-      <motion.div
-        role="img"
-        aria-label="SECUREA assistant"
-        className="relative rounded-full"
-        style={{
-          width: size,
-          height: size,
-          background:
-            "radial-gradient(circle at 34% 28%, #9DBBFF 0%, #4C86FF 28%, #1F55E6 62%, #1638A8 100%)",
-          boxShadow:
-            "inset -6px -10px 18px rgba(10,30,120,.45), inset 4px 6px 12px rgba(255,255,255,.35), 0 18px 32px -10px rgba(31,85,230,.6)",
-        }}
+      <motion.img
+        src="/logo-mark.png"
+        alt="SECUREA assistant"
+        className="relative object-contain"
+        style={{ width: size * 0.705, height: size }}
         animate={{ y: [0, -5, 0], scale: state === "thinking" ? [1, 1.06, 1] : 1 }}
         transition={{ duration: state === "thinking" ? 1 : 5, repeat: Infinity, ease: "easeInOut" }}
       />

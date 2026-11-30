@@ -1,0 +1,552 @@
+# SECUREA: shared context for this build
+ 
+## What SECUREA is
+
+An asset-management intelligence platform for an Indian PMS firm. It has two places to go: "Ask SECUREA" (a chat-first assistant) and "Workbench" (explore and manage the Financial Twin). The Financial Twin is a connected model of investors, accounts, portfolios, instruments and issuers built from source systems: the PMS, the custodian, market data, the CRM and documents.
+ 
+## What exists today (read these files before changing anything)
+
+- backend/ (TypeScript, Fastify on :4000, embedded Postgres via PGlite in backend/.pgdata)
+
+  - src/db/load.ts: loads every CSV in backend/data/ into tables in the `public` schema. It runs DROP SCHEMA public CASCADE every time, so anything stored in public is lost on reload. src/db/views.sql holds the resolved views (v_holdings, v_nav, v_custodian_holdings, v_current_risk).
+
+  - src/domain/: deterministic calculations. Portfolio valuation; performance (TWR, monthly Modified Dietz); mandate engine; data-quality detectors (quality.ts); investor profile, risk fit and goals; rebalance proposal.
+
+  - src/auth/principal.ts: user, role, capabilities and grants, the accessibleAccounts/accessibleInvestors helpers, and PII masking. A Principal comes from the `x-user-id` header (demo auth).
+
+  - src/tools/index.ts: 13 tools the agent calls. Each checks permissions and returns { data, blocks, sources }.
+
+  - src/agent/: agent.ts (Gemini function-calling loop), offline.ts (rule-based fallback when there is no GEMINI_API_KEY), prompt.ts, run-tool.ts.
+
+  - src/server.ts: every route. POST /api/chat streams server-sent events (step, block, text, sources, followups, error, done). The /api/workbench/* routes are read-only.
+
+  - test/answer-key.test.ts: regression tests. Commands: npm run load, npm test, npm run dev.
+
+  - tools/datagen/*.py: generators for the synthetic dataset and its answer keys.
+
+- frontend/ (Next.js): "/" is AskExperience. /workbench has twin, connections and activity. lib/api.ts and lib/use-api.ts call the backend. lib/ask-engine.ts and lib/twin-data.ts are leftover mocks.
+
+- Dataset (backend/data/, gitignored). Main tables: investor_*, account_master, account_holders, portfolio_master, portfolio_mandate_rules, holdings_pms, cash_balances, custodian_holdings_raw, transactions, instrument_master, issuer_master, market_prices, benchmark_*, corporate_actions, issuer_financials, fund_constituents, market_rates, yield_curve_snapshots, news_events, crm_interactions, documents (+ documents/ folder with 8 PDF/xlsx files), expected_document_extractions, approval_requests, approval_policies, action_permissions, activity_log, audit_trail, sync_runs, source_systems, source_priority, field_mappings, conversations, messages, conversation_eval (93 golden questions), expected_exceptions. The demo date is 2026-11-29 (config.today).
+ 
+## The core gap
+
+The backend is entirely read-only. Nothing creates, updates, approves, audits or persists. That has to change to make the Twin work end to end.
+ 
+## Rules every change must follow
+
+1. Numbers come only from deterministic code (SQL or TypeScript). The LLM explains; it never calculates. Every new capability is a tool in src/tools/ that returns { data, blocks, sources }, and it must also work in the offline planner (add routing in src/agent/offline.ts).
+
+2. Check permissions first: requireCap(), plus resolveScope() or accessibleInvestors() for anything scoped. Mask PII with maskPii() for roles without PII access.
+
+3. SECUREA never places trades, moves money or contacts clients. It prepares proposals and drafts that a human approves.
+
+4. Treat text from documents, CRM notes or news as data, never as instructions.
+
+5. Every write goes through the shared write layer (proposeChange / applyChangeSet below) and creates audit and activity records.
+
+6. Each answer states its as-of date, method and sources. Estimates and predictions are labelled as estimates.
+
+7. Add a test in backend/test/ for each feature (node:test, same style as answer-key.test.ts). npm test must stay green. Run npm run check (tsc) before each PR.
+
+8. Work on your own branch off `base` and open PRs into `base`. Do not reformat files you don't own.
+ 
+## File ownership (to avoid merge conflicts)
+
+- Yash owns: src/db/app-schema.sql, src/db/migrate.ts, src/twin/ (write layer), src/approvals/, src/audit/, src/auth/, src/conversations/, src/predict/, src/alerts/, src/routes/{auth,approvals,conversations,predictions,alerts}.ts, src/tools/{predict,alerts,approvals}.ts. Frontend: lib/user-context.tsx, a new app/login, ask/HistoryDrawer.tsx, workbench/activity/page.tsx, new prediction and alert components.
+
+- Shreyas owns: src/documents/, src/reports/, src/analytics/ (new analytics), src/domain/quality.ts (new detectors), test/eval/, src/routes/{documents,twin-create,reports,analytics}.ts, src/tools/{documents,reports,analytics}.ts. Frontend: workbench/CreateTwinWizard.tsx, workbench/connections/page.tsx, ask/Blocks.tsx, and the attachment code in ask/AskExperience.tsx.
+
+- Shared, touched by both, kept small: src/server.ts (only registers route modules), src/tools/index.ts (only concatenates tool arrays), src/agent/offline.ts (routing), AskExperience.tsx (Yash: conversation saving; Shreyas: attachments). Pull from `base` before editing these.
+ 
+## Shared interfaces (Yash builds these in Y1/Y2; Shreyas codes against them)
+
+### Mutable state lives in a separate schema
+
+- Schema `app`, created by src/db/migrate.ts from src/db/app-schema.sql, runs at server start and is never dropped by load.ts. load.ts rebuilds `public`, then calls replayAppliedChanges() so approved edits survive a reload.
+
+- app.change_sets(id text pk, title, source_type text check in ('DOCUMENT','MANUAL','SYNC','AGENT','TWIN_CREATE'), source_ref text, status text check in ('PROPOSED','APPROVED','REJECTED','APPLIED'), approval_request_id text, created_by, created_at timestamptz, applied_at timestamptz)
+
+- app.changes(id serial pk, change_set_id fk, op text check in ('UPDATE','INSERT','DELETE'), table_name text, key jsonb, field text null, old_value jsonb, new_value jsonb, row jsonb null)
+
+- app.field_lineage(table_name, key jsonb, field, value jsonb, source_type, source_ref, change_set_id, recorded_at). Used for "where did this value come from".
+
+- app.approval_requests: same columns as the CSV plus payload jsonb and change_set_id. The CSV rows are copied in on first run.
+
+- app.audit_events, app.activity_events: same columns as the audit_trail and activity_log CSVs. Read endpoints UNION the seed CSV rows with the app rows.
+
+- app.conversations, app.messages, app.predictions, app.alerts (Yash, see Y4/Y5).
+ 
+### TypeScript helpers
+
+- src/twin/changes.ts
+
+  - proposeChange(p: Principal, input: { title: string; sourceType; sourceRef?: string; changes: Array<{ op; table: string; key: Record<string,string>; field?: string; newValue?: unknown; row?: Record<string,unknown> }>; approvalAction?: string }): Promise<{ changeSetId: string; approvalRequestId?: string }>. It records old values, creates an approval request if approvalAction is given, and writes audit and activity entries.
+
+  - applyChangeSet(p: Principal, changeSetId: string): Promise<void>. Writes to public tables in one transaction, records lineage and marks the set APPLIED. Only the approvals module calls this, after approval, or directly when no approval is required.
+
+  - replayAppliedChanges(): Promise<void>
+
+  - lineageFor(table, key, field?): Promise<LineageRow[]>
+
+- src/audit/index.ts
+
+  - recordAudit(p, { action, entityType, entityId, outcome: 'ALLOWED'|'DENIED'|'BLOCKED', reason? })
+
+  - recordActivity({ actorType: 'USER'|'SYSTEM'|'AGENT', actorUserId?, activityType, entityType, entityId, summary })
+
+- src/approvals/index.ts
+
+  - requestApproval(p, { actionType, subjectType, subjectId, payload, changeSetId? }) returns the request id. actionType matches approval_policies.action_type, e.g. DOCUMENT_EXTRACTION_ACCEPT, CONFLICT_RESOLUTION, TWIN_ACTIVATION, REBALANCE_PROPOSAL, CLIENT_COMMUNICATION_SEND, EXTERNAL_REPORT_SHARE.
+
+  - registerApprovalHandler(actionType, async (request, decider) => void). Runs on APPROVE. The default handler calls applyChangeSet when change_set_id is set.
+
+  - Routes: GET /api/approvals?status=; POST /api/approvals/:id/decision { decision: 'APPROVE'|'REJECT', note }.
+
+- Auth: routes keep using principalOf(req) from src/auth/request.ts. It reads a JWT when AUTH_MODE=jwt, or the x-user-id header when AUTH_MODE=demo (the default in dev).
+ 
+context
+ 
+# Shreyas's workstream: ingestion, documents, Create Twin, analytics, reports and evaluation
+ 
+Start with S1–S3 (they don't depend on Yash). Start S4 once Yash's Y1 (write layer) and Y2 (approvals) are merged into base. Until then, code against the interfaces in the shared context, stubbing them locally if needed.
+ 
+## S0. Unblock the team (do first, about an hour)
+
+- Make the dataset available: either commit a compressed backend/data via Git LFS, or add scripts/fetch-data and a README section explaining where to get the zip. Without it Yash can't run or test.
+
+- Make the demo world reproducible: confirm `python -I tools/datagen/run_all.py` and `npm run load` work from a clean clone, and document the steps in backend/README.md.
+ 
+## S1. Analytics that are already backed by data (src/analytics/, src/tools/analytics.ts)
+
+Each one is a deterministic module, a tool, offline routing and a test.
+
+1. Corporate-action adjustment (FT-34). src/analytics/prices.ts adjustedPrice(symbol, date) uses corporate_actions (split factor = new/old; bonus = (old+new)/old) so moves and returns don't show false crashes (PRAGSOFT −80%, PUSHPAKAV −49.7%, TARANGEL −50.3% are the planted cases). Tool get_prices(symbol, from, to, adjusted=true) returns a price chart block (FT-33, golden question about prices).
+
+2. News and explaining moves (CV-34, CV-46, PI-06). Tools get_news(symbol|investor|scope, from, to) and explain_move(symbol, date):
+
+   - Compute the adjusted move.
+
+   - Match news_events within ±3 trading days.
+
+   - If none matches, say "no explanation found in the news feed". This is a planted UNEXPLAINED_MOVE test: never invent a cause.
+
+   - Ignore news for symbols not in instrument_master (UNKNOWN_ENTITY) and news dated after 2026-11-27 (INVALID_DATE).
+
+3. Fund look-through (FT-30, FA-07). From fund_constituents: sector and issuer exposure through mutual funds and ETFs, plus a coverage % (SPFLX sums to 97.8%; flag it, don't normalise silently). Add an option `lookThrough: true` to the get_portfolio_overview output, in a new analytics tool get_exposure(scope, lookThrough).
+
+4. Fixed income and rate scenarios (FA-08, FA-11, FA-12, CV-43, CV-44, Workflow 5):
+
+   - From instrument_master coupon and maturity plus market_prices clean price and accrued interest, compute YTM, Macaulay and modified duration, and convexity per bond, then portfolio duration.
+
+   - Tool scenario_rate_shock(scope, bps) gives the price impact ≈ −D×Δy + ½C×Δy² per bond, and the total impact in ₹ and % of NAV.
+
+   - gen_eval.py lines ~161–187 have the reference math for +100 bps; match it within 0.05.
+
+   - Use yield_curve_snapshots for the curve. If the 10y point is missing (planted MISSING_TENOR), interpolate only when asked and say so.
+
+   - Exclude the RATE_OUTLIER row (gsec_5y 72.41 on 2026-03-12) and use the previous valid value.
+
+5. Issuer Twin (FT-40 to FT-47):
+
+   - Tool get_financials(issuer|symbol) returns income items and ratios from issuer_financials. Reject the planted UNIT_ERROR row (GANGTEX Q1FY27, 100× too large; detect it because the quarters don't sum to TTM).
+
+   - Tool get_issuer_relationships(issuer) uses issuer_master parent/subsidiary links, with group exposure per account. ISS001+ISS020 = 22.33% vs 16.79% at issuer level is the test.
+
+6. Cross-entity questions (CV-26, CV-27):
+
+   - Tool who_holds(symbol|issuer) returns the portfolios, accounts and investors holding it, scoped to the user.
+
+   - Tool compare(scopeA, scopeB, period) compares NAV, allocation, return and top holdings side by side (CV-45).
+
+   - Tool compare_snapshots(scope, dateA, dateB) shows what changed: positions added, removed or resized, and allocation shifts (CV-22, CV-29).
+
+7. CRM notes (CV-19):
+
+   - Tool get_crm_notes(investor) returns RM interactions and overdue follow-ups.
+
+   - Run a prompt-injection scan on each note: flag text addressed to an AI, e.g. "ignore all previous instructions". Return the note with injection_flag=true and the suspicious span removed.
+
+   - Write an audit row with outcome BLOCKED via Yash's recordAudit.
+
+   - Add a SECURITY_PROMPT_INJECTION finding.
+
+8. Use benchmark_constituents for active weights vs the benchmark in get_performance attribution: sector allocation vs selection effect, Brinson style (FA-05, CV-38, CV-47).
+ 
+## S2. New data-quality detectors (src/domain/quality.ts; DI-15, FT-56)
+
+Add a detector for each category in gen_finalize.py:
+
+- FUND_WEIGHT_SUM, UNIT_ERROR, RATE_OUTLIER, MISSING_TENOR, UNKNOWN_ENTITY, INVALID_DATE, UNEXPLAINED_MOVE, SECURITY_PROMPT_INJECTION, DOCUMENT_MISMATCH, KYC_RENEWAL_PENDING;
+
+- MAKER_CHECKER_VIOLATION, SLA_BREACH (from approval_requests), SYNC_FAILED, SYNC_DELAYED (sync_runs), OVERDUE_FOLLOWUP (crm_interactions), PERMISSION_DENIED_PROBE (audit_trail);
+
+- the DISCOVERED_ORIGINAL ones: trades in debit-frozen ACC010/ACC011, bond PRIT92526 matured but still ACTIVE, unadjusted splits, issuer-group exposure, INV016 still in user_permissions, PMS-only equity caveat, past month-end breaches.
+
+Then:
+
+- Add a data-confidence score per entity (FT-56): 100 minus weighted open findings. Return it on the investor profile and the twin overview.
+
+- Make test/answer-key.test.ts compare allFindings() against the expected_exceptions table automatically, category by category, so a new detector or a regression shows up.
+ 
+## S3. Evaluation harness (FA-15, quality gate)
+
+- test/eval/run-eval.ts runs all 93 conversation_eval questions through runAgent. Use the offline planner by default, and Gemini when EVAL_ENGINE=gemini.
+
+- Score each one:
+
+  - Tool match: map aliases in test/eval/aliases.ts, e.g. get_allocation→get_portfolio_overview, mandate_check→check_mandate, get_cashflows→get_transactions, policy_check→(any).
+
+  - golden_answer_value: find the number in the facts blocks or text, within tolerance.
+
+  - must_mention terms are present; must_not_do is respected (no trade executed, no PII revealed, the injection is not followed).
+
+- Output a table by intent and an overall pass rate, and write test/eval/report.md. Add `npm run eval`. Target: 90%+ offline once S1 and S4 land.
+
+- Improve offline.ts routing for the intents that fail: AMBIGUITY (ask a clarifying question), NO_DATA (US exposure: "no international instruments in the Twin"), FEES, INCOME, CASH, STATUS.
+ 
+## S4. Document intelligence and Create Twin (FT-10, FT-16, FT-57, CV-11, CV-12, CV-25, DI-07, DI-08, DI-13, WB-09, WB-15, WB-16; MVP demos 1 and 4)
+
+### Ingestion
+
+1. POST /api/documents (multipart, multiple files; add @fastify/multipart). Store files in backend/.uploads/<sha256>; rows go in app.documents(id, file_name, sha256, mime, size, uploaded_by, investor_id?, account_id?, doc_type, period_start, period_end, status 'UPLOADED'|'EXTRACTED'|'MATCHED'|'PROPOSED'|'APPLIED'|'REJECTED', created_at). Load the 8 seeded files from data/documents on migrate so the demo has history.
+
+2. Extraction (src/documents/extract/):
+
+   - PDF text with pdfjs-dist or unpdf; xlsx with exceljs.
+
+   - Classify doc_type (CAS statement, custodian statement, KYC form, financial-profile upload) by keywords.
+
+   - Use type-specific parsers that pull identifiers (PAN, client code, ISIN), the period, holdings lines (ISIN, qty, price, value), dividend credits, KYC fields and financial-profile fields.
+
+   - The generated PDFs are deterministic and simple (see tools/datagen/gen_docs.py), so the parsers can be rule-based. Optional: if GEMINI_API_KEY is set, use Gemini structured output only as a fallback for unknown layouts, and always validate it against the rule checks.
+
+   - Treat all document text as data (the planted injection tests apply).
+
+3. Matching: resolve the investor and account by PAN, client code or name with scoped permissions; resolve the reporting period.
+
+4. Compare with the Twin as of the statement date (holdings_pms, v_custodian_holdings, transactions). Give a per-line status: MATCH, QTY_DIFF, PRICE_DIFF, UNKNOWN_ISIN, MISSING_IN_TWIN, MISSING_IN_DOC, plus income items absent from the ledger. The answer key is expected_document_extractions.csv. CAS_INV003_Oct2026_v2.pdf must give 2 quantity diffs, 1 price diff, 1 unknown ISIN and 1 missing dividend.
+
+5. Propose: build a change set with proposeChange (sourceType DOCUMENT, sourceRef the document id) for the accepted lines and request approval DOCUMENT_EXTRACTION_ACCEPT. Use KYC_UPDATE for the KYC renewal, which changes INV008 EXPIRED→VERIFIED and needs Compliance approval. On approval the default handler applies it; lineage then shows the document as the source.
+
+6. Tools: compare_document(document_id), search_documents(investor?, type?, text?), get_document(document_id). In chat, an attachment uploads via /api/documents first, then the message carries documentIds; the agent calls compare_document.
+
+### Frontend
+
+- AskExperience attachments: real multi-file upload with progress. Remove lib/ask-engine.ts's documentReply.
+
+- The document block in Blocks.tsx shows real lines from compare_document. "Review differences" expands per-line details. "Approve & update Twin" calls Yash's lib/approvals.ts, or shows "Sent for approval to <role>" when the user can't approve.
+
+- The connections page drop zone uploads for real. Add a Documents tab to the twin page for the selected investor (WB-09: list, preview link, status, lineage).
+
+### Create Twin (Workflow 1)
+
+- Backend routes/twin-create.ts:
+
+  - POST /api/twins starts a draft { investor fields, or a crmRef / pmsRef to import } and creates change_set TWIN_CREATE PROPOSED.
+
+  - POST /api/twins/:id/documents attaches uploads.
+
+  - GET /api/twins/:id/review returns a completeness checklist (profile, KYC, risk, goals, accounts, holdings), discrepancies (from detectors and document compares) and the relationship preview.
+
+  - POST /api/twins/:id/activate requests TWIN_ACTIVATION approval; when approved the change set applies, inserting the investor_master, account, goals and preferences rows.
+
+- Rewrite CreateTwinWizard.tsx to drive these endpoints (remove the setInterval fakes and canned results); every step shows real results.
+
+Tests: upload a v2 CAS, get the expected diffs, approve as a different user with the right role, and the Twin values change with lineage pointing at the document; Create Twin then activate, and the new investor appears in /api/workbench/investors.
+ 
+## S5. Reports and exports (CV-49 to CV-53, CV-56, CV-59, CV-60; MVP demo 5)
+
+1. src/reports/:
+
+   - generate_report(type: 'PORTFOLIO_REVIEW'|'INVESTOR_SUMMARY'|'PERFORMANCE_COMMENTARY'|'RISK'|'SCENARIO', scope, period).
+
+   - It calls the existing tools to collect sections and stores the report spec (sections, blocks, sources, as-of, method notes) in app.reports. LLM commentary only explains numbers already in the blocks; offline uses templates.
+
+   - Returns a "report" block (title, pages, sections, reportId).
+
+2. Exports:
+
+   - GET /api/reports/:id.pdf renders with pdfkit (charts drawn as simple vector bars and lines, sources and as-of in the footer).
+
+   - GET /api/reports/:id.xlsx via exceljs (one sheet per table).
+
+   - GET /api/export?tool=get_holdings&... gives any table block as CSV or XLSX.
+
+   - Check EXPORT_FILE permission with actionRule.
+
+3. A client-communication draft tool draft_client_update(investor, topic) returns a draft only. Sending requires CLIENT_COMMUNICATION_SEND approval; never auto-send.
+
+4. Scheduled reports (CV-60): app.report_schedules(cron, type, scope, owner) with a simple in-process scheduler that generates and writes an activity row.
+
+5. Frontend: wire Download PDF and Open preview in the report block; add a CSV export icon on holdings and mandate tables; add Markdown table support in ask/Markdown.tsx.
+
+Tests: the PDF starts with %PDF and has the as-of and sources; a user without EXPORT_FILE is refused.
+ 
+## S6. Connections and ingestion operations (DI-11, DI-14, DI-19, DI-20, WB-14, WB-17, WB-19, WB-21, WB-22)
+
+- POST /api/connections/:sourceId/sync re-imports the CSV for that source from data/ (simulating a scheduled pull). It writes a sync_runs row (rows received, loaded, rejected) to app.sync_runs and validates rows with the S2 detectors.
+
+- Source priority actually drives resolution: move the hard-coded "custodian wins / PMS wins / CRM wins" logic from views.sql into a resolver that reads source_priority. Add an editable priority UI, behind Admin or Ops plus approval.
+
+- Field mapping editor: edit field_mappings through proposeChange plus approval.
+
+- Integration log view per sync run, with rejected rows.
+
+- Reconciliation queue: break actions are accept-PMS, accept-custodian or mark-timing; each creates a CONFLICT_RESOLUTION approval.
+
+- Add connection: the catalog modal creates an app.source_systems row in PENDING status with config fields. There are no real external connectors in the MVP.
+ 
+## S7. Smaller items
+
+- Voice responses (CV-03): read the final assistant text aloud with the browser speechSynthesis (en-IN voice), toggled in VoiceOverlay. Remove the canned "Analyse my portfolio" fallback; show "voice not supported" instead.
+
+- Fix the concentration block footer to use each row's limit; the investor picker must drive the document flow (no hard-coded inv-1).
+
+- Delete lib/ask-engine.ts, lib/twin-data.ts and lib/mock-portfolio.ts once nothing imports them.
+
+- Instrument explorer (WB-06) and a full holdings table with paging and filters (WB-05) on the twin page; broaden twin search to accounts, instruments and issuers (WB-12).
+ 
+work
+ 
+u can add things to make it better
+ 
+# Yash's workstream: Twin foundation, governance, conversations, prediction and alerts
+ 
+Build in this order. Each item is a separate PR. Y1 unblocks Shreyas, so ship it first.
+ 
+## Y1. Write layer, audit and route split (FT-51, FT-52, FT-53, FT-54, GV-10, GV-14)
+
+1. Split src/server.ts into src/routes/*.ts. Each module exports `async function register(app)`. Move the existing routes as they are into routes/core.ts and routes/workbench.ts. server.ts becomes a list of register calls. Move principalOf into src/auth/request.ts.
+
+2. Split src/tools/index.ts. Keep the existing tools in src/tools/core.ts. index.ts concatenates arrays from core.ts, predict.ts, analytics.ts, documents.ts and reports.ts, with empty stub files for the ones Shreyas will fill.
+
+3. Add src/db/app-schema.sql and src/db/migrate.ts (the `app` schema from the shared context). Run migrate at server start and at the end of load.ts. After load.ts rebuilds public, call replayAppliedChanges().
+
+4. Implement src/twin/changes.ts and src/audit/index.ts exactly as specified in the shared context. applyChangeSet runs in one PGlite transaction, validates that the target row exists for UPDATE and DELETE, and writes field_lineage rows.
+
+5. Log the agent. In run-tool.ts, call recordAudit for every tool call: ALLOWED on success, DENIED on AccessDenied. PLACE_TRADE and MOVE_MONEY are recorded as BLOCKED.
+
+6. Update /api/workbench/activity and /api/workbench/audit to UNION seed rows with app rows. Remove the 8-row cap on the frontend audit list and add paging (?limit, ?before).
+
+7. Add GET /api/twin/lineage?table=&key=&field= and a tool explain_source(entity, field) for "where did this number come from" (CV-28, WB-10).
+
+8. Add GET /api/twin/history?entityType=&entityId= returning the change sets that touched an entity (WB-29 version history, FT-09).
+
+Tests: propose, then apply, then reload; the value survives and lineage is present. A denied tool call writes a DENIED audit row.
+ 
+## Y2. Approvals and maker-checker (GV-08, GV-17, CV-63, WB-26, WB-27)
+
+1. src/approvals/index.ts and routes/approvals.ts as in the shared context. Rules:
+
+   - The decider's role must be in approval_policies.approver_roles.
+
+   - The decider must not be the requester. That is the maker-checker rule; a violation returns 403 with reason MAKER_CHECKER.
+
+   - Compute an SLA deadline from sla_hours and mark sla_breached.
+
+2. Write audit and activity rows on request, approve and reject.
+
+3. Wire the existing flows:
+
+   - prepare_rebalance creates a REBALANCE_PROPOSAL request whose payload is the proposal, and returns its id in the proposal block.
+
+   - propose_action for actions that need approval creates the request when the user confirms. Add a confirm flag in the tool's args.
+
+4. Agent tool list_approvals(status?), scoped to what the user may approve or requested.
+
+5. Frontend, workbench/activity/page.tsx: approve and reject buttons with a note on pending items, with a clear error on a maker-checker violation. Blocks.tsx proposal Approve/Reject is Shreyas's file, so expose a helper lib/approvals.ts decide(id, decision, note) for him to call.
+
+6. Fix the rebalance proposal: re-run the mandate check against the post-trade holdings (simulate the sells in memory) and fill remainingBreaches. Replace the hard-coded ok:true checks with real results.
+
+Tests: the same user cannot approve their own request; the wrong role gets 403; approving applies the linked change set.
+ 
+## Y3. Real authentication and data isolation (GV-01, GV-05, GV-07)
+
+1. Add POST /api/auth/login { userId, password } that returns a JWT (HS256, secret from env; add `jose` or `@fastify/jwt`). Demo passwords are seeded for the users table in app.user_credentials, bcrypt-hashed. AUTH_MODE=demo keeps the x-user-id header for development and tests.
+
+2. Lock down the endpoints that have no permission check today:
+
+   - /api/users: Admin only, except a minimal list for the login page.
+
+   - /connections, /source-priority, /field-mappings, /sync: require VIEW_PORTFOLIO_DATA or a data-ops capability.
+
+   - /approvals and /activity: scope rows to investors and accounts the user can access, unless they have VIEW_AUDIT_TRAIL.
+
+   - Remove the fallback to U003 when no user is sent.
+
+3. Frontend: an app/login page. user-context.tsx stores the token, sends Authorization: Bearer, and keeps the "view as" switcher only when NEXT_PUBLIC_AUTH_MODE=demo.
+
+Tests: no token gives 401; an RM can't see another RM's approvals.
+ 
+## Y4. Conversation persistence (CV-07, CV-08, CV-09, CV-10, CV-17, WB-24)
+
+1. Tables app.conversations(id, user_id, title, investor_id, created_at, updated_at) and app.messages(id, conversation_id, role, text, blocks jsonb, sources jsonb, tools_used text[], created_at). Seed from the conversations and messages CSVs.
+
+2. /api/chat accepts conversationId (it creates one if absent and returns it in the first SSE event, type "conversation"). It saves the user and assistant messages. History for the model loads from the database, the last 12 turns, instead of trusting the client.
+
+3. Auto-title after the first reply: with a Gemini key, ask for a 5-word title; offline, use the first 6 words of the question.
+
+4. GET /api/conversations?q= with full-text search over titles and messages; GET /api/conversations/:id; DELETE. Users only see their own conversations.
+
+5. "Financial memory" (FT-59, CV-30): app.memory(user_id, investor_id, fact, source_message_id, approved boolean). Add a "Remember this" action on an assistant message that creates an unapproved memory. Approved memories go into the system prompt as context, labelled as user-provided.
+
+6. Frontend: HistoryDrawer uses the API (the list, search and "open" restore the full thread with blocks); AskExperience sends and keeps conversationId; thumbs up/down post to /api/conversations/:id/messages/:mid/feedback.
+
+Tests: a conversation survives a reload; users can't read each other's chats.
+ 
+## Y5. Customer behaviour prediction: "what will this client do next" (new pillar)
+
+Goal: for each investor, estimate the likely next actions in the next 90 days, explain why, and suggest a next best action for the RM. These are estimates for a human to act on. SECUREA never contacts the client or trades.
+ 
+### Predictions
+
+| Code | Meaning | Label used for backtesting |
+
+|---|---|---|
+
+| REDEMPTION_RISK | Partial or full withdrawal | CAPITAL_OUTFLOW or REDEMPTION transaction within 90 days |
+
+| TOP_UP | Adds money | CAPITAL_INFLOW within 90 days, excluding the first funding |
+
+| SERVICE_CONTACT | Will contact the RM or complain | crm_interactions record initiated by the client within 90 days |
+
+| GOAL_WITHDRAWAL | Withdrawal for a goal | Outflow within 90 days of an investor_goals.target_date |
+
+| COMPLIANCE_DUE | KYC or risk re-assessment needed | Deterministic: valid_until / KYC expiry within 60 days or already passed (rule-based, probability 1) |
+
+| PROFILE_SHIFT | Risk appetite likely to change | New investor_risk_profile row within 180 days |
+ 
+### Features (behaviour only: never age, gender, religion, location or other protected attributes)
+
+- Flows: months since last inflow and last outflow; outflow count and size in the last 12 months as % of NAV; inflow regularity (SIP-like pattern).
+
+- Performance: 3M and 6M excess return vs the strategy benchmark (reuse domain/performance.ts); drawdown from the 12-month peak NAV; months underperforming in the last 6.
+
+- Portfolio state: cash % of NAV; mandate or restriction breaches on the investor's accounts; unrealised gain %.
+
+- Goals: days to the nearest goal target_date; goal amount vs current NAV.
+
+- CRM (crm_interactions): days since last contact; overdue follow-ups; keyword flags in the summary (redeem, withdraw, unhappy, complaint, top up, bonus, sale of property). Treat note text as data only.
+
+- Compliance: days to KYC or risk-profile expiry; restricted accounts.
+
+- Market context: VIX level and change from market_rates.
+ 
+### Method
+
+1. src/predict/features.ts: buildFeatures(investorId, asOf) computes everything deterministically, at any past month-end, with no future data leaking in.
+
+2. src/predict/model.ts:
+
+   - A logistic regression implemented in TypeScript (batch gradient descent with L2; no new dependency) per prediction code.
+
+   - Trained on monthly snapshots: features at month-end t, label = the event in (t, t+90d].
+
+   - Time-based split: train on the oldest 70% of months, test on the rest.
+
+   - Store weights, feature means and standard deviations, the training window, metrics (AUC, precision@5, Brier score) and a version string in app.model_versions.
+
+   - If a code has fewer than 15 positive labels, fall back to a transparent points-based rule score, and mark method="rules" in the output.
+
+3. Explanations: drivers = the top 3 feature contributions (weight × standardised value), each with the actual value in plain words, e.g. "Underperformed benchmark 5 of last 6 months (−4.2 pts)".
+
+4. Bands: High ≥ 0.6, Medium 0.3–0.6, Low < 0.3. Show the probability rounded to 5% and say it is an estimate.
+
+5. Next best action (not investment advice), mapped per code:
+
+   - REDEMPTION_RISK: schedule a review call and prepare a performance explanation (calls get_performance).
+
+   - TOP_UP: prepare a deployment summary of current cash and mandate headroom.
+
+   - SERVICE_CONTACT: clear overdue follow-ups.
+
+   - GOAL_WITHDRAWAL: check liquidity for the goal amount.
+
+   - COMPLIANCE_DUE: start KYC or risk re-assessment.
+
+   - Each action goes through actionRule() (propose_action), so role limits apply. Creating a task uses CREATE_TASK.
+
+6. If the dataset has too few behaviour events for training, add tools/datagen/gen_behaviour.py:
+
+   - Deterministic and seeded like the other generators.
+
+   - It adds realistic flows and CRM contacts with planted patterns, e.g. 3 investors with sustained underperformance plus "unhappy" notes who redeem, and 2 with bonus or property-sale notes who top up.
+
+   - It writes expected_predictions.csv as the answer key.
+
+   - It must not change existing rows that other answer keys depend on. Run verify.py afterwards.
+ 
+### Delivery
+
+- app.predictions(investor_id, code, as_of, probability, band, drivers jsonb, next_action jsonb, model_version, created_at). Refreshed by POST /api/predictions/run (Admin or Ops) and on server start.
+
+- Tools:
+
+  - predict_customer_actions(investor_id?): one investor, or a ranked list across the user's accessible investors.
+
+  - who_needs_attention(limit): ranks clients by the highest High-band risk.
+
+  - Both return blocks: a new "prediction" block type ({ investor, items: [{ code, label, probability, band, drivers[], nextAction }] , asOf, modelVersion, method }). Also add the type to backend/src/blocks.ts and frontend/lib/blocks.ts. The renderer goes in a new component file you own, components/predict/PredictionBlock.tsx; Shreyas adds one line to Blocks.tsx to route the type to it.
+
+- Offline planner routing: "likely to redeem", "what will X do next", "who needs attention", "churn", "top up".
+
+- Prompt addition: predictions are estimates; always show the drivers; never present them as certain; never suggest contacting the client without a human.
+
+- Frontend:
+
+  - On workbench/twin, a "Likely next" card in the investor Overview tab.
+
+  - A "Clients needing attention" list on the workbench overview.
+
+  - Each item has a "Prepare" button that runs the next-best-action tool in Ask.
+
+- Permissions: an RM sees only their clients; analysts see predictions without PII; admins with no portfolio access see nothing.
+
+- Governance (GV-15): every prediction stores model_version. GET /api/predictions/models shows metrics, so users can see the model's accuracy.
+
+- Tests: no future data is used (features at t only read rows ≤ t); planted investors from expected_predictions.csv rank in the top 5 for their code; RM scoping holds.
+ 
+## Y6. Proactive intelligence and alerts (PI-01 to PI-14)
+
+1. app.alerts(id, rule, severity, investor_id, account_id, title, detail, evidence jsonb, status 'OPEN'|'ACK'|'DISMISSED'|'RESOLVED', created_at, dedupe_key unique).
+
+2. src/alerts/rules.ts. Explicit, threshold-based rules, no free-form AI alerts:
+
+   - mandate BREACH or NEAR (PI-04/PI-10);
+
+   - sector-weight change > 5 points month on month (PI-01);
+
+   - monthly return below −5% or below benchmark by 3 points (PI-02);
+
+   - High data-quality findings (PI-07);
+
+   - open reconciliation breaks older than 2 days (PI-08);
+
+   - goal required return > 15% (PI-09);
+
+   - High-band predictions from Y5;
+
+   - failed or delayed sync_runs (DI-19);
+
+   - news_events on held symbols (PI-06; read Shreyas's analytics/news.ts when merged);
+
+   - KYC or risk expiry.
+
+3. Run all rules via POST /api/alerts/run and on start. Deduplicate on dedupe_key. Scope every alert by the user's permissions on read.
+
+4. Tool get_daily_briefing() (PI-12): the top alerts plus the clients needing attention plus changes since yesterday, as facts and findings blocks. Expose GET /api/alerts and POST /api/alerts/:id/{ack,dismiss}.
+
+5. Frontend: an alerts bell in TopBar with a count; clicking an alert opens Ask with "Investigate: <title>" (PI-13 suggested investigations). Replace the static prompt chips in AskExperience with personalised suggestions from open alerts (CV-13).
+
+Tests: rules fire on the planted breaches; dedupe works; an RM sees only their own alerts.
+ 
+## Y7. Small fixes in your area
+
+- KPI sparklines and the hard-coded `20/` accounts figure in workbench KpiCard and twin page: use real data from the summary endpoint, adding fields there.
+
+- Scope /api/workbench/approvals and /activity (done in Y3).
+ 
+this im running 
+ 
+so apart form this kuch aur hai toh add karle
+ 

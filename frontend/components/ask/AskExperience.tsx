@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowUp, Check, ChevronDown, Clock, Copy, FileText, Maximize2, Mic, Minimize2, Paperclip, Plus, SquarePen, ThumbsDown, ThumbsUp, X,
+  AlertTriangle, ArrowUp, Check, ChevronDown, Clock, Copy, FileText, Maximize2, Mic, Minimize2, Paperclip, Plus, SquarePen, ThumbsDown, ThumbsUp, X,
   BarChart3, ScanSearch, ShieldCheck, Upload, WifiOff,
 } from "lucide-react";
 import Orb from "@/components/ui/Orb";
@@ -12,7 +12,7 @@ import BlockView from "./Blocks";
 import Markdown from "./Markdown";
 import VoiceOverlay from "./VoiceOverlay";
 import HistoryDrawer from "./HistoryDrawer";
-import { respond as documentReply } from "@/lib/ask-engine";
+import { uploadDocument } from "@/lib/api-write";
 import { API_URL, streamChat, type AgentEvent } from "@/lib/api";
 import { useUser } from "@/lib/user-context";
 import type { Block, Source } from "@/lib/blocks";
@@ -22,7 +22,7 @@ interface Msg {
   id: string;
   role: "user" | "assistant" | "note";
   text: string;
-  attachment?: string;
+  attachments?: { name: string; docId?: string }[];
   steps: string[];
   blocks: Block[];
   sources: Source[];
@@ -39,6 +39,16 @@ const CHIPS = [
   { label: "Upload a statement", icon: Upload, tint: "from-orange-400 to-orange-600" },
 ];
 
+/** A file the user picked: uploaded as soon as it is chosen, so the message can carry the stored document's id. */
+interface Attachment {
+  key: string;
+  name: string;
+  status: "uploading" | "done" | "error";
+  progress: number;
+  docId?: string;
+  note?: string;
+}
+
 const initials = (n: string) => n.split(" ").map((x) => x[0]).slice(0, 2).join("");
 
 export default function AskExperience() {
@@ -47,7 +57,7 @@ export default function AskExperience() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  const [attachment, setAttachment] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [voice, setVoice] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -78,12 +88,29 @@ export default function AskExperience() {
 
   const patch = useCallback((id: string, fn: (m: Msg) => Msg) => setMsgs((all) => all.map((m) => (m.id === id ? fn(m) : m))), []);
 
+  const uploading = attachments.some((a) => a.status === "uploading");
+  const ready = attachments.filter((a) => a.status === "done");
+
+  const addFiles = useCallback(
+    (files: File[]) => {
+      for (const f of files.slice(0, 5)) {
+        const key = uid();
+        setAttachments((all) => [...all, { key, name: f.name, status: "uploading", progress: 0 }]);
+        const change = (fn: (a: Attachment) => Attachment) => setAttachments((all) => all.map((a) => (a.key === key ? fn(a) : a)));
+        uploadDocument(f, userId, (progress) => change((a) => ({ ...a, progress })))
+          .then((d) => change((a) => ({ ...a, status: "done", progress: 100, docId: d.id, note: d.duplicate ? `Already uploaded as ${d.id}` : `${d.id}: ${d.docType.replace(/_/g, " ").toLowerCase()}` })))
+          .catch((e) => change((a) => ({ ...a, status: "error", note: e.message })));
+      }
+    },
+    [userId],
+  );
+
   const send = useCallback(
     async (textArg?: string) => {
       const text = (textArg ?? input).trim();
-      if ((!text && !attachment) || busy) return;
-      const file = attachment ?? undefined;
-      const query = text || "Review this document";
+      if ((!text && !ready.length) || busy || uploading) return;
+      const sent = ready.map((a) => ({ name: a.name, docId: a.docId }));
+      const query = text || (sent.length > 1 ? "Review these documents" : "Review this document");
       const id = uid();
       const history = msgs
         .filter((m) => m.role !== "note" && m.text)
@@ -91,28 +118,14 @@ export default function AskExperience() {
 
       setMsgs((all) => [
         ...all,
-        { id: uid(), role: "user", text: query, attachment: file, steps: [], blocks: [], sources: [], followUps: [], status: "done" },
+        { id: uid(), role: "user", text: query, attachments: sent, steps: [], blocks: [], sources: [], followUps: [], status: "done" },
         { id, role: "assistant", text: "", steps: [], blocks: [], sources: [], followUps: [], status: "streaming" },
       ]);
       setInput("");
       setPicked(null);
-      setAttachment(null);
+      setAttachments([]);
 
-      // Document upload is still the local demo flow; everything else is live.
-      if (file) {
-        const r = documentReply(query, { investorId: "inv-1" }, file);
-        let i = 0;
-        const t = setInterval(() => {
-          i += 1;
-          if (i <= r.steps.length) patch(id, (m) => ({ ...m, steps: r.steps.slice(0, i) }));
-          else {
-            clearInterval(t);
-            patch(id, (m) => ({ ...m, text: r.text, blocks: r.blocks as Block[], sources: r.sources, followUps: r.followUps, status: "done", engine: "demo" }));
-          }
-        }, 450);
-        return;
-      }
-
+      // A message with attachments carries their stored ids; the agent compares them with the Twin.
       const ctl = new AbortController();
       abortRef.current = ctl;
       const onEvent = (e: AgentEvent) => {
@@ -129,14 +142,14 @@ export default function AskExperience() {
         });
       };
       try {
-        await streamChat({ userId, message: query, investorId: investorId ?? undefined, history }, onEvent, ctl.signal);
+        await streamChat({ userId, message: query, investorId: investorId ?? undefined, documentIds: sent.map((a) => a.docId!).filter(Boolean), history }, onEvent, ctl.signal);
         patch(id, (m) => (m.status === "streaming" ? { ...m, status: "done" } : m));
       } catch (e: any) {
         if (e.name === "AbortError") return;
         patch(id, (m) => ({ ...m, status: "error", error: e.message || "Could not reach the SECUREA backend." }));
       }
     },
-    [input, attachment, busy, msgs, userId, investorId, patch],
+    [input, ready, uploading, busy, msgs, userId, investorId, patch],
   );
 
   const chooseChip = (label: string) => {
@@ -154,7 +167,7 @@ export default function AskExperience() {
     setMsgs([]);
     setInput("");
     setPicked(null);
-    setAttachment(null);
+    setAttachments([]);
   };
 
   const switchInvestor = (id: string) => {
@@ -174,13 +187,14 @@ export default function AskExperience() {
       <input
         ref={fileRef}
         type="file"
-        accept=".pdf,.xlsx,.xls,.csv"
+        accept=".pdf,.xlsx"
+        multiple
         className="sr-only"
-        aria-label="Attach a financial document"
+        aria-label="Attach financial documents"
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) {
-            setAttachment(f.name);
+          const files = Array.from(e.target.files ?? []);
+          if (files.length) {
+            addFiles(files);
             inputRef.current?.focus();
           }
           e.target.value = "";
@@ -264,7 +278,7 @@ export default function AskExperience() {
         {/* body */}
         {!started ? (
           <div className="flex flex-col items-center px-6 pt-2">
-            <Orb size={60} />
+            <Orb size={84} />
             {error && !me ? (
               <div className="-mt-3 flex max-w-sm items-start gap-2 rounded-2xl bg-rose-50 px-3.5 py-2.5 text-[12px] text-rose-700" role="alert">
                 <WifiOff size={14} className="mt-0.5 shrink-0" />
@@ -316,12 +330,26 @@ export default function AskExperience() {
         {/* input */}
         <div className="px-4 pb-4 pt-3">
           <div className={cn("mx-auto", started && "max-w-[680px]")}>
-            {attachment && (
-              <div className="mb-2 flex w-fit items-center gap-2 rounded-full border border-line bg-white py-1 pl-3 pr-1.5 text-xs text-ink-2 shadow-chip">
-                <FileText size={14} className="text-brand-600" />
-                <span className="max-w-[240px] truncate">{attachment}</span>
-                <button onClick={() => setAttachment(null)} aria-label="Remove attachment" className="focus-ring grid h-5 w-5 place-items-center rounded-full hover:bg-canvas"><X size={12} /></button>
-              </div>
+            {attachments.length > 0 && (
+              <ul className="mb-2 flex flex-wrap gap-2" aria-label="Attached documents">
+                {attachments.map((a) => (
+                  <li key={a.key} className={cn("w-fit max-w-full overflow-hidden rounded-2xl border bg-white text-xs text-ink-2 shadow-chip", a.status === "error" ? "border-rose-200" : "border-line")}>
+                    <div className="flex items-center gap-2 py-1 pl-3 pr-1.5">
+                      {a.status === "error" ? <AlertTriangle size={14} className="text-rose-500" /> : <FileText size={14} className="text-brand-600" />}
+                      <span className="max-w-[200px] truncate">{a.name}</span>
+                      <span className={cn("text-[10.5px]", a.status === "error" ? "text-rose-600" : "text-ink-3")}>
+                        {a.status === "uploading" ? `${a.progress}%` : a.note}
+                      </span>
+                      <button onClick={() => setAttachments((all) => all.filter((x) => x.key !== a.key))} aria-label={`Remove ${a.name}`} className="focus-ring grid h-5 w-5 place-items-center rounded-full hover:bg-canvas"><X size={12} /></button>
+                    </div>
+                    {a.status === "uploading" && (
+                      <div className="h-1 bg-canvas" role="progressbar" aria-valuenow={a.progress} aria-valuemin={0} aria-valuemax={100}>
+                        <div className="h-full bg-brand-500 transition-[width]" style={{ width: `${a.progress}%` }} />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
             <form
               onSubmit={(e) => { e.preventDefault(); send(); }}
@@ -346,7 +374,7 @@ export default function AskExperience() {
               </button>
               <button
                 type="submit"
-                disabled={(!input.trim() && !attachment) || busy}
+                disabled={(!input.trim() && !ready.length) || busy || uploading}
                 aria-label="Send"
                 className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-500 text-white shadow-glow transition hover:bg-brand-600 disabled:bg-brand-200 disabled:shadow-none"
               >
@@ -402,11 +430,11 @@ function MessageView({ m }: { m: Msg }) {
   if (m.role === "user") {
     return (
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col items-end gap-1.5">
-        {m.attachment && (
-          <span className="flex items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2 text-xs text-ink-2 shadow-chip">
-            <FileText size={14} className="text-brand-600" />{m.attachment}
+        {(m.attachments ?? []).map((a) => (
+          <span key={a.docId ?? a.name} className="flex items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2 text-xs text-ink-2 shadow-chip">
+            <FileText size={14} className="text-brand-600" />{a.name}
           </span>
-        )}
+        ))}
         <p className="max-w-[85%] rounded-3xl rounded-br-lg bg-brand-500 px-4 py-2.5 text-[13.5px] text-white shadow-glow">{m.text}</p>
       </motion.div>
     );

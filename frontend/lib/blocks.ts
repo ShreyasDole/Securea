@@ -26,6 +26,24 @@ export type Block =
   | { type: "findings"; title: string; items: { category: string; key: string; severity: "high" | "medium" | "low"; summary: string }[] }
   | { type: "investor"; name: string; code: string; kind: string; kyc: string; risk: string; riskNote?: string; rm: string; netWorth: string; goals: string[]; flags: string[] }
   | { type: "proposal"; title: string; status: string; changes: { label: string; from: string; to: string }[]; checks: { label: string; ok: boolean }[]; note?: string }
+  | { type: "prices"; title: string; symbol: string; adjusted: boolean; data: { date: string; price: number; raw: number }[]; note: string }
+  | { type: "news"; title: string; items: { date: string; kind: string; headline: string; symbol?: string; sentiment?: number | null }[]; note: string }
+  | { type: "table"; title: string; columns: string[]; rows: (string | number | null)[][]; note?: string }
   | { type: "actions"; actions: QuickAction[] }
-  | { type: "document"; file: string; docType: string; period: string; matched: string; fields: { label: string; value: string; status: "match" | "mismatch" | "new" }[] }
+  | {
+      type: "document";
+      file: string;
+      docType: string;
+      period: string;
+      matched: string;
+      fields: { label: string; value: string; status: "match" | "mismatch" | "new" }[];
+      /** Set for real, stored documents. Absent on the old demo card. */
+      documentId?: string;
+      status?: string;
+      notes?: string[];
+      warnings?: string[];
+      differences?: { label: string; field: string; extracted: string | number | null; twin: string | number | null; status: string; note?: string }[];
+      matchedLines?: number;
+      summary?: { lines: number; quantityDiffs: number; priceDiffs: number; unknownEntities: number; missingInTwin: number; missingInDoc: number; mismatch: number; newItems: number };
+    }
   | { type: "report"; title: string; pages: number; sections: string[] };

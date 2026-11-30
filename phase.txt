@@ -1,0 +1,87 @@
+# Plan for Shreyas's workstream
+
+This plan is based on context.txt only. I haven't read the repo yet. Step 0 below verifies the repo before any code changes.
+
+## Phase 0: Setup (about 1 hour)
+**Branch:** `s0-dataset-readme`
+
+1. Read the repo: `backend/package.json`, `src/db/load.ts`, `src/tools/index.ts`, `src/agent/offline.ts`, `test/answer-key.test.ts`, `tools/datagen/`.
+2. Confirm that `python -I tools/datagen/run_all.py`, `npm run load`, `npm test` and `npm run check` all work from a clean clone.
+3. Add `scripts/fetch-data` (or Git LFS) and a README section.
+4. **Done when:** Yash can clone, fetch the data, load it, and see the tests green.
+
+## Phase 1: Analytics (S1), one PR per item
+Each PR contains the following:
+- a module in `src/analytics/`
+- a tool in `src/tools/analytics.ts`
+- offline routing in `offline.ts`
+- a test in `backend/test/`
+
+| PR | Deliverable | Key acceptance check |
+|---|---|---|
+| S1.1 | `adjustedPrice`, `get_prices` | PRAGSOFT, PUSHPAKAV and TARANGEL show no false crash |
+| S1.2 | `get_news`, `explain_move` | Unexplained move says "no explanation found"; unknown symbols and news after 2026-11-27 are ignored |
+| S1.3 | `get_exposure` (look-through) | SPFLX coverage flagged at 97.8%, not normalised |
+| S1.4 | Bond YTM, duration, convexity, `scenario_rate_shock` | +100 bps matches `gen_eval.py` within 0.05; RATE_OUTLIER row excluded |
+| S1.5 | `get_financials`, `get_issuer_relationships` | GANGTEX UNIT_ERROR rejected; group exposure 22.33% vs 16.79% |
+| S1.6 | `who_holds`, `compare`, `compare_snapshots` | Results are scoped to the user's permissions |
+| S1.7 | `get_crm_notes` with injection scan | Flagged note has the span removed, a BLOCKED audit row, and a finding |
+| S1.8 | Brinson attribution in `get_performance` | Allocation and selection effects sum to the active return |
+
+S1.7 needs Yash's `recordAudit`. Stub it locally until Y1 merges.
+
+## Phase 2: Data-quality detectors (S2)
+**Branch:** `s2-detectors`
+1. Add detectors in `src/domain/quality.ts` in three groups:
+   - data errors (FUND_WEIGHT_SUM, UNIT_ERROR, RATE_OUTLIER, MISSING_TENOR, UNKNOWN_ENTITY, INVALID_DATE, UNEXPLAINED_MOVE)
+   - process findings (MAKER_CHECKER_VIOLATION, SLA_BREACH, SYNC_FAILED, SYNC_DELAYED, OVERDUE_FOLLOWUP, PERMISSION_DENIED_PROBE)
+   - discovered ones (frozen ACC010/ACC011 trades, matured bond PRIT92526, unadjusted splits, INV016 permissions, and so on)
+2. Add the data-confidence score (100 minus weighted open findings) to the investor profile and twin overview.
+3. Update `answer-key.test.ts` so `allFindings()` is compared with `expected_exceptions` category by category.
+4. **Done when:** every category matches the answer key, and a new or broken detector fails the test.
+
+## Phase 3: Evaluation harness (S3)
+**Branch:** `s3-eval`
+1. Build `test/eval/run-eval.ts` and `aliases.ts`.
+2. Score each of the 93 questions on tool match, golden value within tolerance, `must_mention`, and `must_not_do`.
+3. Add `npm run eval` and write `report.md` with a table by intent.
+4. Fix `offline.ts` routing for AMBIGUITY, NO_DATA, FEES, INCOME, CASH and STATUS.
+5. **Target:** 90%+ offline. I'll run it once after S1, and again after S4.
+
+## Phase 4: Needs Yash's Y1 and Y2 merged
+Start only when `base` has the write layer and approvals.
+
+**S4: Documents and Create Twin**
+- **S4a: Ingestion.** `POST /api/documents`, storage by sha256, and `app.documents`. Seed the 8 existing files.
+- **S4b: Extraction.** PDF and xlsx parsers, doc-type classifier, identifiers and holdings lines.
+- **S4c: Match and compare.** Per-line statuses. `CAS_INV003_Oct2026_v2.pdf` must give 2 qty diffs, 1 price diff, 1 unknown ISIN and 1 missing dividend.
+- **S4d: Propose and approve.** Use `proposeChange` and `DOCUMENT_EXTRACTION_ACCEPT`, plus a KYC_UPDATE flow for INV008. Tools: `compare_document`, `search_documents`, `get_document`.
+- **S4e: Create Twin.** The 4 `/api/twins` routes, and a rewritten `CreateTwinWizard.tsx` with no fake timers.
+- **S4f: Frontend.** Real attachments in AskExperience, document block, and a Documents tab.
+
+**S5: Reports and exports**
+- `generate_report` (5 types), PDF via pdfkit, XLSX via exceljs, and CSV export. All three check the EXPORT_FILE permission.
+- `draft_client_update` returns a draft only, never sends.
+- Scheduled reports, and the frontend download buttons.
+
+**S6: Connections**
+- Sync endpoint, source-priority resolver, field-mapping editor, reconciliation queue and add-connection modal.
+
+## Phase 5: Small items (S7)
+Voice responses, concentration footer fix, deleting the three mock files, instrument explorer, holdings table and broader twin search. Some of these can fill gaps while waiting on Yash.
+
+## My extra additions
+These are not in the spec, and each is small:
+1. A citation check in the eval: every answer must state its as-of date, method and sources.
+2. Duplicate-upload handling: the same sha256 returns the existing document.
+3. The injection scan also runs on document text, not just CRM notes.
+4. An audit row for every export.
+5. A detector registry with name, severity and weight, so the confidence score and Yash's alerts share it.
+6. An eval regression gate that compares `report.md` against the previous run.
+
+## Suggested order
+**S0, S1.1, S1.2, S2, S1.3–S1.8, S3**, then **S4–S6** once Yash merges, with S7 in the gaps.
+
+I'd go in this order because S1.1 and S1.2 are the easiest to demo, and S2 and S3 then show what's still failing.
+
+I'll start Phase 0 on your go-ahead. Do you want the 6 extra additions included, or only the original spec?

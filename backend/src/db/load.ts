@@ -5,6 +5,8 @@ import path from "node:path";
 import { parse } from "csv-parse/sync";
 import { config } from "../config.js";
 import { getDb, closeDb } from "./client.js";
+import { migrateDocuments } from "../documents/store.js";
+import { migrateWriteLayer, replayAppliedChanges } from "../documents/write-layer.js";
 
 type Col = { orig: string; name: string; type: "text" | "double precision" | "date" };
 
@@ -101,6 +103,13 @@ export async function loadAll(log: (s: string) => void = console.log) {
 
   await db.exec(fs.readFileSync(new URL("./views.sql", import.meta.url), "utf8"));
   log("  views created");
+  // uploaded documents live in the app schema, which a reload does not touch; this adds the seeded eight if missing
+  await migrateDocuments();
+  log("  documents ready");
+  // approved edits live in the app schema: put them back on top of the freshly loaded tables
+  await migrateWriteLayer();
+  const replayed = await replayAppliedChanges();
+  log(`  ${replayed} applied change set(s) replayed`);
   return summary;
 }
 

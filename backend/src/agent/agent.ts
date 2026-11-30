@@ -18,29 +18,41 @@ export interface AgentInput {
   message: string;
   history?: ChatTurn[];
   investorId?: string;
+  /** Ids of documents attached to this message. */
+  documentIds?: string[];
 }
 
-export async function runAgent(input: AgentInput, emit: (e: AgentEvent) => void): Promise<void> {
+export interface RunOptions {
+  /** Force an engine. Evaluation uses this so the offline planner is scored even when a Gemini key is configured. */
+  engine?: "offline" | "gemini";
+}
+
+export async function runAgent(input: AgentInput, emit: (e: AgentEvent) => void, opts: RunOptions = {}): Promise<void> {
   const { principal } = input;
   let defaultInvestor: { id: string; name: string } | undefined;
   if (input.investorId) {
     const [i] = await q<{ investor_name: string }>("SELECT investor_name FROM investor_master WHERE investor_id = $1", [input.investorId]);
     if (i) defaultInvestor = { id: input.investorId, name: i.investor_name };
   }
-  const ctx: ToolCtx = { principal, defaultInvestorId: input.investorId };
+  const ctx: ToolCtx = { principal, defaultInvestorId: input.investorId, attachedDocumentIds: input.documentIds };
 
   if (!principal.caps.has("ASK_SECUREA")) {
-    emit({ type: "text", delta: `${principal.roleName} does not have access to Ask SECUREA.` });
+    emit({ type: "text", delta: `${principal.roleName} does not have access to Ask SECUREA: this role manages users and sources and cannot view portfolio data.` });
     emit({ type: "done", toolsUsed: [], engine: config.geminiKey ? "gemini" : "offline" });
     return;
   }
 
-  if (!config.geminiKey) return offlineRun(input, ctx, emit);
+  if (opts.engine === "gemini" && !config.geminiKey) {
+    emit({ type: "error", message: "EVAL_ENGINE=gemini needs GEMINI_API_KEY." });
+    emit({ type: "done", toolsUsed: [], engine: "gemini" });
+    return;
+  }
+  if (opts.engine === "offline" || !config.geminiKey) return offlineRun(input, ctx, emit);
 
   const ai = new GoogleGenAI({ apiKey: config.geminiKey });
   const contents: any[] = [
     ...(input.history ?? []).slice(-12).map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.text }] })),
-    { role: "user", parts: [{ text: input.message }] },
+    { role: "user", parts: [{ text: input.documentIds?.length ? `${input.message}\n\n[The user attached these documents: ${input.documentIds.join(", ")}. Use compare_document or get_document with these ids.]` : input.message }] },
   ];
   const sources = new Map<string, Source>();
   const used: string[] = [];

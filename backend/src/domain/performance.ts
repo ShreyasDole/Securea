@@ -47,7 +47,7 @@ export async function resolvePeriod(period: Period): Promise<{ from: string; to:
   const me = await monthEnds();
   const to = me[me.length - 1];
   const idx = me.length - 1;
-  if (period === "SI") return { from: "", to };
+  if (period === "SI") return { from: me[0], to }; // since the first month-end, the dataset's documented inception basis
   if (period === "YTD") {
     const year = to.slice(0, 4);
     const prev = [...me].reverse().find((d) => d < `${year}-01-01`);

@@ -8,14 +8,18 @@
     "start": "tsx src/server.ts",
     "load": "tsx src/db/load.ts",
     "check": "tsc --noEmit",
-    "test": "node --import tsx --test test/answer-key.test.ts"
+    "eval": "tsx test/eval/run-eval.ts",
+    "test": "node --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@fastify/cors": "^11.4.3",
+    "@fastify/multipart": "^10.1.9",
     "@google/genai": "^3.6.1",
     "csv-parse": "^7.0.3",
+    "exceljs": "^4.4.0",
     "fastify": "^5.12.8",
+    "unpdf": "^2.2.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

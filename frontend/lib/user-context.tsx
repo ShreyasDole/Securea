@@ -8,15 +8,25 @@ interface Ctx {
   userId: string;
   me: Me | null;
   error: string | null;
+  /** True once the saved sign-in has been read from the browser (avoids a redirect flash on load). */
+  ready: boolean;
+  signedIn: boolean;
   setUserId: (id: string) => void;
+  signIn: (id: string) => void;
+  signOut: () => void;
 }
 
-const UserContext = createContext<Ctx>({ users: [], userId: "U003", me: null, error: null, setUserId: () => {} });
+const UserContext = createContext<Ctx>({
+  users: [], userId: "U003", me: null, error: null, ready: false, signedIn: false,
+  setUserId: () => {}, signIn: () => {}, signOut: () => {},
+});
 const KEY = "securea.user";
 
-/** Demo identity: pick which firm user you are. Real SSO replaces this; the backend already enforces the role. */
+/** Demo identity: sign in as one of the firm's users. Real SSO replaces this; the backend already enforces the role. */
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [userId, setId] = useState("U003");
+  const [signedIn, setSignedIn] = useState(false);
+  const [ready, setReady] = useState(false);
   const [users, setUsers] = useState<ApiUser[]>([]);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -24,10 +34,14 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KEY);
-      if (saved) setId(saved);
+      if (saved) {
+        setId(saved);
+        setSignedIn(true);
+      }
     } catch {
-      /* storage unavailable */
+      /* storage unavailable: the user signs in again each visit */
     }
+    setReady(true);
   }, []);
 
   useEffect(() => {
@@ -37,6 +51,10 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   useEffect(() => {
+    if (!signedIn) {
+      setMe(null);
+      return;
+    }
     setMe(null);
     api<Me>("/api/me", userId)
       .then((m) => {
@@ -44,10 +62,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         setError(null);
       })
       .catch((e) => setError(e.message));
-  }, [userId]);
+  }, [userId, signedIn]);
 
-  const setUserId = useCallback((id: string) => {
+  const signIn = useCallback((id: string) => {
     setId(id);
+    setSignedIn(true);
     try {
       localStorage.setItem(KEY, id);
     } catch {
@@ -55,7 +74,20 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ users, userId, me, error, setUserId }), [users, userId, me, error, setUserId]);
+  const signOut = useCallback(() => {
+    setSignedIn(false);
+    setMe(null);
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const value = useMemo(
+    () => ({ users, userId, me, error, ready, signedIn, setUserId: signIn, signIn, signOut }),
+    [users, userId, me, error, ready, signedIn, signIn, signOut],
+  );
   return <UserContext.Provider value={value}>{children}</UserContext.Provider>;
 }
 

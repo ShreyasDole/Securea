@@ -2,6 +2,7 @@ import { q } from "../db/client.js";
 import { config } from "../config.js";
 import { maskPii, type Principal } from "../auth/principal.js";
 import { latestDate } from "./scope.js";
+import { dataConfidence, scopedFindings } from "./quality.js";
 
 export interface InvestorProfile {
   investor: Record<string, any>;
@@ -15,6 +16,8 @@ export interface InvestorProfile {
   relationships: Record<string, any>[];
   accounts: Record<string, any>[];
   flags: string[];
+  /** 100 minus the weighted open findings that touch this investor's accounts. */
+  dataConfidence: ReturnType<typeof dataConfidence>;
 }
 
 export async function investorProfile(p: Principal, investorId: string): Promise<InvestorProfile> {
@@ -52,6 +55,8 @@ export async function investorProfile(p: Principal, investorId: string): Promise
   if (inv.date_of_birth_or_incorporation == null) flags.push("Date of birth missing");
   if (goals.some((g) => g.target_date == null)) flags.push("A goal has no target date");
 
+  const confidence = dataConfidence(await scopedFindings(accounts.map((a) => a.account_id), [investorId]));
+
   return {
     investor: maskPii(p, inv),
     risk,
@@ -64,6 +69,7 @@ export async function investorProfile(p: Principal, investorId: string): Promise
     relationships: rels,
     accounts: accounts.map((a) => maskPii(p, a)),
     flags,
+    dataConfidence: confidence,
   };
 }
 

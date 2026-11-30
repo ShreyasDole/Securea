@@ -14,11 +14,16 @@ import { goalProgress, investorFit, investorProfile } from "../domain/investor.j
 import { prepareRebalance } from "../domain/rebalance.js";
 import { inr, longDate, monthLabel, pct, plain } from "../format.js";
 import type { Block, QuickAction, Source } from "../blocks.js";
+import { analyticsTools } from "./analytics.js";
+import { documentTools } from "./documents.js";
+import { localApprovalTools } from "./local-approvals.js";
 
 export interface ToolCtx {
   principal: Principal;
   /** The investor selected in the UI, used when the user says "my portfolio". */
   defaultInvestorId?: string;
+  /** Documents the user attached to this message (already uploaded through /api/documents). */
+  attachedDocumentIds?: string[];
 }
 
 export interface ToolResult {
@@ -102,10 +107,7 @@ const getInvestorProfile: ToolDef = {
   description: "Profile of one investor: KYC, risk profile, net worth, goals, preferences, relationships, accounts and data flags. Personal fields are masked for roles without PII access.",
   parameters: { type: "object", properties: { investor_id: { type: "string" } }, required: ["investor_id"] },
   async run({ investor_id }, ctx) {
-    await resolveScope(ctx.principal, { kind: "investor", id: investor_id }).catch((e) => {
-      if (e instanceof AccessDenied) throw e;
-      // investors without PMS accounts are still viewable if granted directly
-    });
+    // Access is by grant, not by having accounts: an investor with no PMS account (a duplicate record) is still viewable.
     const ok = await accessibleInvestors(ctx.principal);
     if (!ok.includes(investor_id)) throw new AccessDenied(`${ctx.principal.name} (${ctx.principal.roleName}) is not authorised to access investor ${investor_id}.`);
     const p = await investorProfile(ctx.principal, investor_id);
@@ -252,6 +254,7 @@ const getPerformance: ToolDef = {
     return {
       data: {
         scope: s.label,
+        accounts: s.accountIds,
         period,
         from: r.from,
         to: r.to,
@@ -346,11 +349,11 @@ const getReconciliation: ToolDef = {
   name: "get_reconciliation",
   label: () => "Comparing PMS with the custodian",
   description: "Breaks between PMS and custodian positions and cash at the latest month-end, with likely causes (for example settlement timing, T+1).",
-  parameters: { type: "object", properties: scopeSchema },
+  parameters: { type: "object", properties: { ...scopeSchema, as_of: { type: "string", description: "YYYY-MM-DD month-end to reconcile. Defaults to the latest." } } },
   async run(args, ctx) {
     requireCap(ctx.principal, "VIEW_PORTFOLIO_DATA");
     const s = await scopeFrom(args, ctx);
-    const f = await reconciliation(s.accountIds, await latestDate());
+    const f = await reconciliation(s.accountIds, args.as_of ?? (await latestDate()));
     return {
       data: { scope: s.label, breaks: f },
       blocks: f.length ? [{ type: "findings", title: `Reconciliation · ${s.label}`, items: f.map((x) => ({ category: x.category, key: x.key, severity: x.severity, summary: x.summary })) }] : [],
@@ -505,6 +508,9 @@ export const TOOLS: ToolDef[] = [
   getGoalProgress,
   proposeAction,
   prepareRebalanceTool,
+  ...analyticsTools,
+  ...documentTools,
+  ...localApprovalTools,
 ];
 
 export const toolByName = new Map(TOOLS.map((t) => [t.name, t]));

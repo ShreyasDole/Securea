@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { cn, pct } from "@/lib/utils";
 import type { Block } from "@/lib/blocks";
+import DocumentCard from "./DocumentCard";
 
 const PALETTE = ["#1F55E6", "#5C8DFF", "#8DB3FF", "#B9D1FF", "#DCE9FF", "#9AA3B2"];
 
@@ -98,6 +99,91 @@ function Performance({ data, benchmark, title, method }: Extract<Block, { type: 
   );
 }
 
+function Prices({ data, title, adjusted, note }: Extract<Block, { type: "prices" }>) {
+  const showRaw = adjusted && data.some((d) => Math.abs(d.raw - d.price) > 0.01);
+  return (
+    <Card title={`${title} · ${adjusted ? "adjusted" : "raw"} close`}>
+      <div className="h-56">
+        <ResponsiveContainer>
+          <LineChart data={data} margin={{ left: -8, right: 8, top: 8 }}>
+            <CartesianGrid stroke="#EEF0F4" vertical={false} />
+            <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#6B7588" }} axisLine={false} tickLine={false} minTickGap={36} />
+            <YAxis tick={{ fontSize: 11, fill: "#6B7588" }} axisLine={false} tickLine={false} domain={["auto", "auto"]} tickFormatter={(v) => `₹${v}`} />
+            <Tooltip formatter={(v) => `₹${Number(v).toLocaleString("en-IN")}`} />
+            {showRaw && <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />}
+            <Line name={adjusted ? "Adjusted" : "Close"} dataKey="price" stroke="#1F55E6" strokeWidth={2.5} dot={false} />
+            {showRaw && <Line name="Raw (unadjusted)" dataKey="raw" stroke="#9AA3B2" strokeWidth={1.5} strokeDasharray="5 4" dot={false} />}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <p className="mt-2 text-[10.5px] text-ink-3">{note}</p>
+    </Card>
+  );
+}
+
+function News({ items, title, note }: Extract<Block, { type: "news" }>) {
+  return (
+    <Card title={title}>
+      {items.length === 0 ? (
+        <p className="text-sm text-ink-3">No usable news events in this range.</p>
+      ) : (
+        <ul className="space-y-2.5">
+          {items.map((n, i) => (
+            <li key={i} className="flex gap-3 text-sm">
+              <span className="w-[78px] shrink-0 text-xs text-ink-3">{n.date}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-ink">{n.headline}</p>
+                <p className="text-[11px] text-ink-3">
+                  {n.kind.toLowerCase().replace(/_/g, " ")}
+                  {n.symbol ? ` · ${n.symbol}` : ""}
+                </p>
+              </div>
+              {n.sentiment != null && (
+                <span className={cn("self-start rounded-full px-2 py-0.5 text-[10.5px] font-medium", n.sentiment > 0.1 ? "bg-emerald-50 text-emerald-700" : n.sentiment < -0.1 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600")}>
+                  {n.sentiment > 0.1 ? "positive" : n.sentiment < -0.1 ? "negative" : "neutral"}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 border-t border-line pt-3 text-xs text-ink-3">{note}</p>
+    </Card>
+  );
+}
+
+function DataTable({ title, columns, rows, note }: Extract<Block, { type: "table" }>) {
+  return (
+    <Card title={title} className="overflow-x-auto">
+      <table className="w-full min-w-[420px] text-left text-sm">
+        <thead className="text-[10.5px] uppercase tracking-wider text-ink-3">
+          <tr>
+            {columns.map((c, i) => (
+              <th key={i} className={cn("pb-2 font-medium", i > 0 && "pl-3")}>{c}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, ri) => (
+            <tr key={ri} className="border-t border-line">
+              {r.map((cell, ci) => {
+                const text = cell == null ? "—" : String(cell);
+                const bad = /^(INCOMPLETE|rejected|excluded|no factsheet)/i.test(text);
+                return (
+                  <td key={ci} className={cn("py-2.5 text-ink-2", ci === 0 && "font-medium text-ink", ci > 0 && "pl-3", bad && "text-amber-600")}>
+                    {text}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {note && <p className="mt-3 border-t border-line pt-3 text-xs text-ink-3">{note}</p>}
+    </Card>
+  );
+}
+
 function Holdings({ rows, title }: Extract<Block, { type: "holdings" }>) {
   return (
     <Card title={title ?? "Top holdings"} className="overflow-x-auto">
@@ -164,59 +250,6 @@ function Concentration({ rows, title }: Extract<Block, { type: "concentration" }
         })}
       </ul>
       <p className="mt-3 text-xs text-ink-3">Vertical marker shows the 25% single-sector limit.</p>
-    </Card>
-  );
-}
-
-function Document({ file, docType, period, matched, fields }: Extract<Block, { type: "document" }>) {
-  const [state, setState] = useState<"review" | "saving" | "done">("review");
-  const approve = () => {
-    setState("saving");
-    setTimeout(() => setState("done"), 1100);
-  };
-  const tone = {
-    match: { icon: CheckCircle2, cls: "text-emerald-600", chip: "bg-emerald-50 text-emerald-700", label: "Matches" },
-    mismatch: { icon: AlertTriangle, cls: "text-amber-600", chip: "bg-amber-50 text-amber-700", label: "Differs" },
-    new: { icon: Plus, cls: "text-brand-600", chip: "bg-brand-50 text-brand-700", label: "New" },
-  } as const;
-  return (
-    <Card>
-      <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-600"><FileText size={19} /></span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-ink">{file}</p>
-          <p className="text-xs text-ink-3">{docType} · {period}</p>
-        </div>
-      </div>
-      <p className="mt-3 rounded-xl bg-canvas px-3 py-2 text-xs text-ink-2">Matched to <b className="font-medium text-ink">{matched}</b></p>
-      <ul className="mt-3 divide-y divide-line">
-        {fields.map((f) => {
-          const t = tone[f.status];
-          return (
-            <li key={f.label} className="flex items-center gap-3 py-2.5 text-sm">
-              <t.icon size={16} className={t.cls} />
-              <span className="flex-1 text-ink-2">{f.label}</span>
-              <span className="text-right font-medium text-ink">{f.value}</span>
-              <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", t.chip)}>{t.label}</span>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="mt-4 flex items-center gap-2">
-        {state === "done" ? (
-          <p className="flex items-center gap-2 text-sm font-medium text-emerald-600">
-            <CheckCircle2 size={17} /> Twin updated. Source and timestamp recorded in the audit trail.
-          </p>
-        ) : (
-          <>
-            <button onClick={approve} disabled={state === "saving"} className="focus-ring inline-flex items-center gap-2 rounded-full bg-brand-500 px-4 py-2 text-sm font-medium text-white shadow-glow transition hover:bg-brand-600 disabled:opacity-70">
-              {state === "saving" ? <Loader2 size={15} className="animate-spin" /> : <ThumbsUp size={15} />}
-              Approve &amp; update Twin
-            </button>
-            <button className="focus-ring rounded-full border border-line px-4 py-2 text-sm font-medium text-ink-2 hover:bg-canvas">Review differences</button>
-          </>
-        )}
-      </div>
     </Card>
   );
 }
@@ -400,8 +433,11 @@ export default function BlockView({ block }: { block: Block }) {
     case "allocation": return <Allocation {...block} />;
     case "performance": return <Performance {...block} />;
     case "holdings": return <Holdings {...block} />;
+    case "prices": return <Prices {...block} />;
+    case "news": return <News {...block} />;
+    case "table": return <DataTable {...block} />;
     case "concentration": return <Concentration {...block} />;
-    case "document": return <Document {...block} />;
+    case "document": return <DocumentCard {...block} />;
     case "proposal": return <Proposal {...block} />;
     case "mandate": return <Mandate {...block} />;
     case "findings": return <Findings {...block} />;

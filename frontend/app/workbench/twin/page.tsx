@@ -5,18 +5,22 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { AlertTriangle, FileStack, Landmark, LineChart, PieChart, Plus, Search, Sparkles, Users } from "lucide-react";
 import KpiCard from "@/components/workbench/KpiCard";
-import { Button, Panel, Pill } from "@/components/workbench/Parts";
+import { Bar, Button, Panel, Pill } from "@/components/workbench/Parts";
 import RelationshipGraph, { type GraphData } from "@/components/workbench/RelationshipGraph";
 import CreateTwinWizard from "@/components/workbench/CreateTwinWizard";
+import DocumentsTab from "@/components/workbench/DocumentsTab";
+import { useUser } from "@/lib/user-context";
 import { crore, useApi } from "@/lib/use-api";
 import { cn } from "@/lib/utils";
 
+interface DataConfidence { score: number; penalty: number; findings: number; penaltyByGroup: Record<string, number> }
 interface Summary {
   asOf: string;
   counts: { investors: number; accounts: number; portfolios: number; instruments: number };
   aum: number;
   positions: number;
   findings: { high: number; medium: number; low: number };
+  dataConfidence: DataConfidence;
 }
 interface InvestorRow { investor_id: string; investor_name: string; investor_classification: string; kyc_status: string; rm_user_id: string; nav: number }
 interface Profile {
@@ -27,6 +31,7 @@ interface Profile {
   goals: any[];
   accounts: any[];
   flags: string[];
+  dataConfidence: DataConfidence;
 }
 interface Portfolio {
   asOf: string;
@@ -37,7 +42,38 @@ interface Portfolio {
 interface Finding { category: string; key: string; severity: "high" | "medium" | "low"; summary: string }
 interface TimelineRow { date: string; kind: string; what: string; amount: number | null }
 
-const TABS = ["Overview", "Holdings", "Relationships", "Timeline"] as const;
+const confidenceTone = (score: number) => (score >= 80 ? "green" : score >= 50 ? "amber" : "red") as "green" | "amber" | "red";
+const GROUP_LABEL: Record<string, string> = { TWIN: "Twin integrity", DATA_ERROR: "Feed errors", PROCESS: "Process", DISCOVERED: "Discovered" };
+const CATEGORY_LABEL: Record<string, string> = {
+  RECON_BREAK_QUANTITY: "Reconciliation break: quantity",
+  RECON_BREAK_CASH: "Reconciliation break: cash",
+  RECON_BREAK_MISSING_POSITION: "Reconciliation break: missing position",
+  RISK_FIT_PARTIAL_VIEW: "Risk fit: partial view (PMS only)",
+  FUND_WEIGHT_SUM: "Fund weights do not sum to 100%",
+  UNIT_ERROR: "Unit error in financials",
+  RATE_OUTLIER: "Market-rate outlier",
+  MISSING_TENOR: "Yield-curve tenor missing",
+  UNKNOWN_ENTITY: "News about an unknown symbol",
+  INVALID_DATE: "News dated after the data cut-off",
+  UNEXPLAINED_MOVE: "Price move with no news",
+  MAKER_CHECKER_VIOLATION: "Maker-checker violation",
+  SLA_BREACH: "Approval SLA breach",
+  SYNC_FAILED: "Sync failed",
+  SYNC_DELAYED: "Sync delayed",
+  OVERDUE_FOLLOWUP: "Overdue RM follow-up",
+  PERMISSION_DENIED_PROBE: "Denied access attempt",
+  SECURITY_PROMPT_INJECTION: "Prompt injection in a CRM note",
+  KYC_RENEWAL_PENDING: "KYC renewal awaiting review",
+  UNADJUSTED_SPLIT: "Unadjusted split or bonus",
+  FROZEN_ACCOUNT_TRADE: "Trade in a debit-frozen account",
+  MATURED_BOND_ACTIVE: "Matured bond still active",
+  DUPLICATE_RECORD_PERMISSION: "Permission on a duplicate record",
+  NET_WORTH_ROUNDING: "Net worth rounding difference",
+  HISTORICAL_MANDATE_BREACH: "Past mandate breach",
+};
+const categoryLabel = (c: string) => CATEGORY_LABEL[c] ?? c.toLowerCase().replace(/_/g, " ").replace(/^./, (m) => m.toUpperCase());
+
+const TABS = ["Overview", "Holdings", "Relationships", "Timeline", "Documents"] as const;
 
 export default function TwinPage() {
   const [wizard, setWizard] = useState(false);
@@ -45,6 +81,7 @@ export default function TwinPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
   const [dir, setDir] = useState(1);
   const [q, setQ] = useState("");
+  const { me } = useUser();
 
   const switchTab = (x: (typeof TABS)[number]) => {
     setDir(TABS.indexOf(x) >= TABS.indexOf(tab) ? 1 : -1);
@@ -146,12 +183,13 @@ export default function TwinPage() {
                       <p className="text-xs text-ink-3">{inv.investor_classification} · RM {inv.rm_user_id}</p>
                     </div>
                     <div className="flex gap-1.5">
+                      {profile.data?.dataConfidence && <Pill tone={confidenceTone(profile.data.dataConfidence.score)}>Data confidence {profile.data.dataConfidence.score}</Pill>}
                       <Pill tone={inv.kyc_status === "VERIFIED" ? "green" : "red"}>KYC {inv.kyc_status.toLowerCase()}</Pill>
                       {profile.data?.risk && <Pill tone={profile.data.riskStale ? "amber" : "blue"}>{profile.data.risk.risk_category.toLowerCase().replace(/_/g, " ")}</Pill>}
                     </div>
                   </div>
 
-                  <div role="tablist" className="mt-4 grid grid-cols-4 border-b border-line">
+                  <div role="tablist" className="mt-4 grid grid-cols-5 border-b border-line">
                     {TABS.map((x) => (
                       <button key={x} role="tab" aria-selected={tab === x} onClick={() => switchTab(x)}
                         className={cn("relative rounded-t-lg px-2 py-2.5 text-center text-sm font-medium outline-none transition-colors focus-visible:bg-brand-50", tab === x ? "text-brand-700" : "text-ink-3 hover:text-ink")}>
@@ -236,6 +274,8 @@ export default function TwinPage() {
 
                       {tab === "Relationships" && (graph.data ? <RelationshipGraph key={selected} data={graph.data} /> : <p className="text-sm text-ink-3">{graph.error ?? "Loading…"}</p>)}
 
+                      {tab === "Documents" && selected && <DocumentsTab key={selected} investorId={selected} canUpload={!!me?.capabilities.includes("UPLOAD_DATA")} />}
+
                       {tab === "Timeline" && (
                         <ol className="relative space-y-4 border-l border-line pl-5">
                           {(timeline.data ?? []).map((e, i) => (
@@ -257,6 +297,27 @@ export default function TwinPage() {
         </Panel>
 
         <Panel title="Twin health">
+          {s?.dataConfidence && (
+            <div className="mb-4 rounded-2xl bg-canvas p-3.5">
+              <div className="flex items-baseline justify-between">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-3">Data confidence</p>
+                <p className={cn("text-2xl font-semibold", s.dataConfidence.score >= 80 ? "text-emerald-600" : s.dataConfidence.score >= 50 ? "text-amber-600" : "text-rose-600")}>
+                  {s.dataConfidence.score}<span className="text-xs font-medium text-ink-3"> / 100</span>
+                </p>
+              </div>
+              <div className="mt-2">
+                <Bar value={s.dataConfidence.score} tone={s.dataConfidence.score >= 80 ? "brand" : s.dataConfidence.score >= 50 ? "amber" : "rose"} />
+              </div>
+              <p className="mt-2 text-[11px] text-ink-3">
+                100 minus the weighted open findings ({s.dataConfidence.penalty} points from {s.dataConfidence.findings}).
+              </p>
+              <ul className="mt-2 space-y-1">
+                {Object.entries(s.dataConfidence.penaltyByGroup).sort((a, b) => b[1] - a[1]).map(([g, p]) => (
+                  <li key={g} className="flex justify-between text-[11px] text-ink-2"><span>{GROUP_LABEL[g] ?? g}</span><span className="font-medium">−{p}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
           {s && (
             <div className="grid grid-cols-3 gap-2 text-center">
               {([["High", s.findings.high, "text-rose-600"], ["Medium", s.findings.medium, "text-amber-600"], ["Low", s.findings.low, "text-ink-2"]] as const).map(([l, n, c]) => (
@@ -264,15 +325,15 @@ export default function TwinPage() {
               ))}
             </div>
           )}
-          <ul className="mt-4 space-y-2">
+          <ul className="scroll-thin mt-4 max-h-72 space-y-2 overflow-y-auto pr-1">
             {[...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => (
               <li key={c} className="flex items-center justify-between text-[12px]">
-                <span className="capitalize text-ink-2">{c.toLowerCase().replace(/_/g, " ")}</span>
+                <span className="text-ink-2">{categoryLabel(c)}</span>
                 <span className="font-medium text-ink">{n}</span>
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-[11px] text-ink-3">From the Twin's detectors: duplicates, conflicts, missing or stale data, reconciliation breaks, restriction and mandate breaches.</p>
+          <p className="mt-4 text-[11px] text-ink-3">From the Twin's detectors: record integrity, feed errors, approval and sync process, and issues discovered in the data.</p>
           <Link href="/workbench/connections" className="mt-3 inline-block text-[12px] font-semibold text-brand-700 underline underline-offset-2">Open the queue</Link>
         </Panel>
       </div>

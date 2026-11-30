@@ -1,6 +1,9 @@
 node_modules/
 .pgdata/
+.uploads/
+.scratch/
 .env
 
 # Dataset (CSVs, generated KYC and statement documents). Not committed.
 data/
+.pgdata.*/

@@ -1,18 +1,27 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
 import { config } from "./config.js";
 import { q } from "./db/client.js";
 import { AccessDenied, accessibleInvestors, loadPrincipal, can, type Principal } from "./auth/principal.js";
 import { runAgent } from "./agent/agent.js";
-import { scopedFindings } from "./domain/quality.js";
+import { dataConfidence, scopedFindings } from "./domain/quality.js";
 import { accessibleAccounts } from "./auth/principal.js";
 import { investorProfile } from "./domain/investor.js";
 import { overview } from "./domain/portfolio.js";
 import { latestDate } from "./domain/scope.js";
 import type { ChatTurn } from "./agent/types.js";
+import { registerDocumentRoutes } from "./routes/documents.js";
+import { migrateDocuments } from "./documents/store.js";
+import { migrateWriteLayer } from "./documents/write-layer.js";
+import { registerApprovalRoutes } from "./routes/local-approvals.js";
+import { registerTwinCreateRoutes } from "./routes/twin-create.js";
+import { migrateTwinDrafts } from "./twins/create.js";
+import { MAX_BYTES } from "./routes/documents.js";
 
 const app = Fastify({ logger: { level: "info" } });
 await app.register(cors, { origin: true });
+await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 10 } });
 
 // Demo authentication: the caller names a user. Real auth (SSO + MFA) replaces this later;
 // everything downstream already works from the Principal.
@@ -22,7 +31,7 @@ async function principalOf(req: any): Promise<Principal> {
 }
 
 app.setErrorHandler((err: any, _req, reply) => {
-  if (err instanceof AccessDenied) return reply.code(403).send({ error: err.message });
+  if (err instanceof AccessDenied) return reply.code(403).send({ error: err.message, ...((err as any).reason ? { reason: (err as any).reason } : {}) });
   app.log.error(err);
   reply.code(500).send({ error: err.message });
 });
@@ -45,7 +54,7 @@ app.get("/api/me", async (req) => {
 // ── Chat: server-sent events ────────────────────────────────────────────────
 app.post("/api/chat", async (req, reply) => {
   const p = await principalOf(req);
-  const body = (req.body ?? {}) as { message?: string; history?: ChatTurn[]; investorId?: string };
+  const body = (req.body ?? {}) as { message?: string; history?: ChatTurn[]; investorId?: string; documentIds?: string[] };
   if (!body.message?.trim()) return reply.code(400).send({ error: "message is required" });
   reply.raw.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -55,7 +64,7 @@ app.post("/api/chat", async (req, reply) => {
   });
   const send = (e: unknown) => reply.raw.write(`data: ${JSON.stringify(e)}\n\n`);
   try {
-    await runAgent({ principal: p, message: body.message, history: body.history, investorId: body.investorId }, send);
+    await runAgent({ principal: p, message: body.message, history: body.history, investorId: body.investorId, documentIds: Array.isArray(body.documentIds) ? body.documentIds.map(String).slice(0, 5) : undefined }, send);
   } catch (e: any) {
     send({ type: "error", message: e.message });
     send({ type: "done", toolsUsed: [], engine: config.geminiKey ? "gemini" : "offline" });
@@ -81,7 +90,7 @@ app.get("/api/workbench/summary", async (req) => {
   const findings = await scopedFindings(accounts, investors);
   const bySeverity = { high: 0, medium: 0, low: 0 };
   findings.forEach((f) => bySeverity[f.severity]++);
-  return { asOf, counts, aum: o?.nav ?? 0, positions: o?.positions ?? 0, findings: bySeverity };
+  return { asOf, counts, aum: o?.nav ?? 0, positions: o?.positions ?? 0, findings: bySeverity, dataConfidence: dataConfidence(findings) };
 });
 
 app.get("/api/workbench/investors", async (req) => {
@@ -219,5 +228,12 @@ app.get("/api/workbench/investors/:id/graph", async (req) => {
   for (const a of accounts) top.push(...held.filter((h: any) => h.account_id === a.account_id).slice(0, 3));
   return { investor: { id, name: inv?.investor_name }, accounts, relationships: rels, topHoldings: top };
 });
+
+registerDocumentRoutes(app, principalOf);
+registerApprovalRoutes(app, principalOf);
+registerTwinCreateRoutes(app, principalOf);
+await migrateDocuments();
+await migrateWriteLayer();
+await migrateTwinDrafts();
 
 await app.listen({ port: config.port, host: "0.0.0.0" });

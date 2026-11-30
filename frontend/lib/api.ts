@@ -37,14 +37,14 @@ export async function api<T>(path: string, userId: string): Promise<T> {
 
 /** Streams a chat turn as server-sent events. Resolves when the stream ends. */
 export async function streamChat(
-  args: { userId: string; message: string; investorId?: string; history?: { role: "user" | "assistant"; text: string }[] },
+  args: { userId: string; message: string; investorId?: string; documentIds?: string[]; history?: { role: "user" | "assistant"; text: string }[] },
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(`${API_URL}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-user-id": args.userId },
-    body: JSON.stringify({ message: args.message, investorId: args.investorId, history: args.history }),
+    body: JSON.stringify({ message: args.message, investorId: args.investorId, history: args.history, documentIds: args.documentIds }),
     signal,
   });
   if (!res.ok || !res.body) {
