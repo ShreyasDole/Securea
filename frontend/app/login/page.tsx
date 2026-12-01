@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { login } from "@/lib/auth-token";
 import {
-  ArrowRight, BarChart3, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, MessageSquareText, ShieldCheck, Sparkles, User, UserPlus,
+  ArrowRight, BarChart3, CheckCircle2, ChevronDown, Eye, EyeOff, Loader2, Lock, Mail, MessageSquareText, ShieldCheck, Sparkles, User, UserPlus,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { LogoMark } from "@/components/layout/TopBar";
@@ -149,6 +149,7 @@ function SignIn({ users, onDone }: { users: ApiUser[]; onDone: (id: string) => v
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // One-click demo accounts and the form both go through the real POST /api/auth/login.
@@ -229,29 +230,41 @@ function SignIn({ users, onDone }: { users: ApiUser[]; onDone: (id: string) => v
       {users.length === 0 ? (
         <p className="text-center text-[12.5px] text-ink-3">Loading accounts…</p>
       ) : (
-        <ul className="grid grid-cols-3 gap-2" aria-label="Demo accounts">
-          {users.map((u, i) => (
-            <li key={u.user_id}>
-              <button
-                onClick={() => finish(u.user_id)}
-                disabled={!!busy}
-                title={`${u.full_name} · ${u.role_name}`}
-                className={cn(
-                  "focus-ring flex w-full flex-col items-center gap-1.5 rounded-xl border bg-white px-2 py-2.5 text-center shadow-chip transition hover:-translate-y-0.5 hover:border-brand-300 disabled:opacity-60",
-                  busy === u.user_id ? "border-brand-400 ring-2 ring-brand-100" : "border-line",
-                )}
-              >
-                <span className={cn("grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br text-[11px] font-semibold text-white", TINTS[i % TINTS.length])}>
-                  {busy === u.user_id ? <Loader2 size={14} className="animate-spin" /> : initials(u.full_name)}
-                </span>
-                <span className="w-full min-w-0">
-                  <span className="block truncate text-[11.5px] font-medium leading-tight text-ink">{u.full_name}</span>
-                  <span className="block truncate text-[10px] leading-tight text-ink-3">{shortRole(u.role_name)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            disabled={!!busy}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            className="focus-ring flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-white px-3.5 py-3 text-left text-[13.5px] text-ink-2 shadow-chip transition hover:border-brand-300 disabled:opacity-60"
+          >
+            <span className="flex items-center gap-2">
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <User size={15} className="text-ink-3" />}
+              {busy ? "Signing in…" : "Choose a demo account"}
+            </span>
+            <ChevronDown size={16} className={cn("text-ink-3 transition-transform", open && "rotate-180")} />
+          </button>
+          {open && (
+            <ul role="listbox" aria-label="Demo accounts" className="scroll-thin absolute inset-x-0 bottom-full z-10 mb-1.5 max-h-72 overflow-y-auto rounded-xl border border-line bg-white p-1 shadow-float">
+              {users.map((u, i) => (
+                <li key={u.user_id} role="option" aria-selected={false}>
+                  <button
+                    type="button"
+                    onClick={() => { setOpen(false); finish(u.user_id); }}
+                    className="focus-ring flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-brand-50"
+                  >
+                    <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br text-[11px] font-semibold text-white", TINTS[i % TINTS.length])}>{initials(u.full_name)}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium leading-tight text-ink">{u.full_name}</span>
+                      <span className="block truncate text-[11px] leading-tight text-ink-3">{u.role_name}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       <p className="mt-4 text-center text-[11.5px] text-ink-3">

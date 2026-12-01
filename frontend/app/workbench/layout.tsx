@@ -33,6 +33,8 @@ export default function WorkbenchLayout({ children }: { children: React.ReactNod
     <div className="relative overflow-x-clip">
       <Dots side="left" cols={9} rows={18} className="absolute left-0 top-10 hidden opacity-60 xl:block" />
       <Dots side="right" cols={9} rows={18} className="absolute right-0 top-10 hidden opacity-60 xl:block" />
+      <Dots side="left" cols={9} rows={18} className="absolute bottom-10 left-0 hidden rotate-180 opacity-60 xl:block" />
+      <Dots side="right" cols={9} rows={18} className="absolute bottom-10 right-0 hidden rotate-180 opacity-60 xl:block" />
       <div className="relative mx-auto max-w-[1240px] px-6 pb-16 pt-4">
         <nav aria-label="Workbench" className="mb-6 flex justify-center">
           <div className="flex flex-wrap gap-1 rounded-full border border-line bg-white p-1 shadow-chip">

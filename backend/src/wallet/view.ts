@@ -66,6 +66,63 @@ export async function accountsOf(investorId: string): Promise<string[]> {
   return (await q<{ account_id: string }>("SELECT account_id FROM account_master WHERE investor_id = $1 AND account_type = 'PMS_DISCRETIONARY' ORDER BY 1", [investorId])).map((r) => r.account_id);
 }
 
+/**
+ * Held-away products. The wallet contract tables (client_products with category, held_at, identifier ...) win when they exist; this
+ * deployment loads the behaviour tables instead (app.client_products + app.product_catalog), so fall back to those, mapped to the same shape.
+ */
+async function productRows(investorId: string): Promise<any[]> {
+  try {
+    return await q<any>("SELECT * FROM client_products WHERE investor_id = $1 ORDER BY category, product_id", [investorId]);
+  } catch {
+    /* wallet contract tables not loaded */
+  }
+  try {
+    return await q<any>(
+      `SELECT * FROM (
+         SELECT cp.product_id, pc.name AS product_name,
+                CASE WHEN pc.category IN ('MF_SIP','MF_LUMPSUM','ETF') THEN 'MUTUAL_FUND' WHEN pc.category IN ('BOND','GSEC') THEN 'BOND' WHEN pc.category = 'NCD' THEN 'NCD'
+                     WHEN pc.category = 'SGB' THEN 'SGB' WHEN pc.category = 'FD' THEN 'FD' WHEN pc.category IN ('TERM_INSURANCE','HEALTH_INSURANCE') THEN 'INSURANCE' END AS category,
+                cp.provider AS held_at, COALESCE(cp.folio_or_policy_no, cp.product_id) AS identifier, NULL::text AS isin, cp.units, cp.value_inr, cp.value_inr AS invested_inr,
+                cp.rate_pct AS interest_rate_pct, cp.maturity_date, cp.sum_assured_inr, cp.premium_inr,
+                CASE WHEN cp.nominee_status = 'REGISTERED' THEN 'Registered' END AS nominee, cp.status, cp.as_of AS as_of_date,
+                NULL::text AS source_id, NULL::text AS source_doc_id, cp.held_away
+         FROM app.client_products cp JOIN app.product_catalog pc ON pc.product_id = cp.product_id WHERE cp.investor_id = $1
+       ) x WHERE category IS NOT NULL AND (held_away OR category = 'INSURANCE') ORDER BY category, product_id`,
+      [investorId],
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** SIPs and their instalments, same idea: contract tables first, then app.sip_registry mapped to the shape the view reads. */
+async function sipRows(investorId: string): Promise<{ sips: any[]; inst: any[] }> {
+  try {
+    const sips = await q<any>("SELECT * FROM sip_registry WHERE investor_id = $1 ORDER BY sip_id", [investorId]);
+    const inst = await q<any>("SELECT i.* FROM sip_instalments i JOIN sip_registry s ON s.sip_id = i.sip_id WHERE s.investor_id = $1 ORDER BY i.due_date", [investorId]);
+    return { sips, inst };
+  } catch {
+    /* wallet contract tables not loaded */
+  }
+  try {
+    const sips = await q<any>(
+      `SELECT s.sip_id, s.investor_id, s.product_id, s.scheme_name, s.amount_inr, s.frequency, s.debit_day, s.start_date, s.end_date, s.mandate_expiry, s.status,
+              COALESCE((SELECT cp.folio_or_policy_no FROM app.client_products cp WHERE cp.investor_id = s.investor_id AND cp.product_id = s.product_id LIMIT 1), 'n/a') AS folio,
+              NULL::text AS mandate_ref, $2::date AS as_of_date, NULL::text AS source_id, NULL::text AS source_doc_id
+       FROM app.sip_registry s WHERE s.investor_id = $1 ORDER BY s.sip_id`,
+      [investorId, config.today],
+    );
+    const inst = await q<any>(
+      `SELECT i.sip_id, i.due_date, i.amount_inr, CASE WHEN i.status = 'PAID' THEN 'SUCCESS' ELSE i.status END AS status, i.bounce_reason AS reason, NULL::numeric AS units_allotted
+       FROM app.sip_instalments i JOIN app.sip_registry s ON s.sip_id = i.sip_id WHERE s.investor_id = $1 ORDER BY i.due_date`,
+      [investorId],
+    );
+    return { sips, inst };
+  } catch {
+    return { sips: [], inst: [] };
+  }
+}
+
 export async function buildWallet(investorId: string): Promise<WalletView | null> {
   const [inv] = await q<{ investor_name: string }>("SELECT investor_name FROM investor_master WHERE investor_id = $1", [investorId]);
   if (!inv) return null;
@@ -75,12 +132,7 @@ export async function buildWallet(investorId: string): Promise<WalletView | null
   const navInr = accounts.length ? (await overview(accounts)).nav : 0;
   const inHouse = await inHouseIsins(investorId);
 
-  let raw: any[] = [];
-  try {
-    raw = await q<any>("SELECT * FROM client_products WHERE investor_id = $1 ORDER BY category, product_id", [investorId]);
-  } catch {
-    raw = []; // wallet tables not loaded
-  }
+  const raw = await productRows(investorId);
   const names = await documentNames([...new Set(raw.map((r) => r.source_doc_id).filter(Boolean))]);
 
   const items: WalletItem[] = [];
@@ -173,14 +225,7 @@ export function nextDebitDate(from: string, debitDay: number, endDate: string | 
 export async function buildSips(investorId: string): Promise<{ investorId: string; asOf: string; sips: SipView[]; method: string }> {
   const today = config.today;
   const stale = staleAfterDays().SIP;
-  let sips: any[] = [];
-  let inst: any[] = [];
-  try {
-    sips = await q<any>("SELECT * FROM sip_registry WHERE investor_id = $1 ORDER BY sip_id", [investorId]);
-    inst = await q<any>("SELECT i.* FROM sip_instalments i JOIN sip_registry s ON s.sip_id = i.sip_id WHERE s.investor_id = $1 ORDER BY i.due_date", [investorId]);
-  } catch {
-    /* wallet tables not loaded */
-  }
+  const { sips, inst } = await sipRows(investorId);
   const names = await documentNames([...new Set(sips.map((s) => s.source_doc_id).filter(Boolean))]);
   const out: SipView[] = [];
   for (const s of sips) {
@@ -191,7 +236,9 @@ export async function buildSips(investorId: string): Promise<{ investorId: strin
     const expiry = s.mandate_expiry ? String(s.mandate_expiry).slice(0, 10) : null;
     const last12 = mine.slice(-12);
     let streak = 0;
-    for (let i = mine.length - 1; i >= 0 && mine[i].status === "SUCCESS"; i--) streak++;
+    // a streak counts settled instalments only; one that is not due yet must not break it
+    const settled = mine.filter((i) => i.status !== "PENDING");
+    for (let i = settled.length - 1; i >= 0 && settled[i].status === "SUCCESS"; i--) streak++;
     const bounces = mine.filter((i) => i.status === "BOUNCED");
     const daysToEnd = end ? days(end, today) : null;
     const daysLeft = expiry ? days(expiry, today) : null;

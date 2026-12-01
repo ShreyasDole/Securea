@@ -16,10 +16,11 @@ import { Avatar, Card, CardTitle, Chip, Clamp, Donut, Empty, HealthRing, Meter, 
 import { API_URL } from "@/lib/api";
 import { crore, useApi } from "@/lib/use-api";
 import { useUser } from "@/lib/user-context";
+import InvestmentMap from "@/components/workbench/InvestmentMap";
 import { GOAL_LABEL, HEALTH_LABEL, HEALTH_TONE, ago, pct, pp, type GoalState, type Insight, type IntelItem, type RuleState, type Sev, type TwinResponse } from "@/lib/clients";
 import { cn } from "@/lib/utils";
 
-const TABS = ["Overview", "Performance", "Holdings", "Whole wallet", "SIPs", "Goals", "Mandate & risk", "Market & activity", "Records"] as const;
+const TABS = ["Overview", "Outlook", "Performance", "Holdings", "Whole wallet", "SIPs", "Goals", "Mandate & risk", "Market & activity", "Records"] as const;
 type Tab = (typeof TABS)[number];
 const RECORD_VIEWS = ["Records", "Relationships", "Timeline", "Documents"] as const;
 
@@ -203,12 +204,16 @@ export default function ClientPage() {
 
       <Tabs tabs={TABS} value={tab} onChange={setTab} counts={{ "Mandate & risk": s.mandate.breach || undefined, "Market & activity": intel.length || undefined } as Partial<Record<Tab, number>>} />
 
-      {/* Predictive layer (UI-07, UI-08, SIP outlook) */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <HealthBadge investorId={s.investorId} />
-        <PredictionCard investorId={s.investorId} />
-        <SipOutlook investorId={s.investorId} />
-      </div>
+      {/* Predictive layer (UI-07, UI-08, SIP outlook): its own tab, so it does not push every other tab down */}
+      {tab === "Outlook" && (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <PredictionCard investorId={s.investorId} />
+          <div className="space-y-4">
+            <HealthBadge investorId={s.investorId} />
+            <SipOutlook investorId={s.investorId} />
+          </div>
+        </div>
+      )}
 
       {tab === "Overview" && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -217,23 +222,7 @@ export default function ClientPage() {
               <CardTitle right={<span className="text-[11px] text-ink-4">Max drawdown {pct(s.maxDrawdownPct)}</span>}>Growth of 100 vs benchmark</CardTitle>
               <Growth series={series} />
             </Card>
-            <Card>
-              <CardTitle>Where their money sits</CardTitle>
-              <ul className="divide-y divide-line/70">
-                {s.accounts.map((a) => (
-                  <li key={a.accountId} className="py-3 first:pt-0 last:pb-0">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-[13px] font-medium text-ink">{a.strategy} {a.status === "RESTRICTED" && <Chip tone="amber">Restricted</Chip>}</p>
-                        <p className="text-[11.5px] text-ink-3">{a.accountId} · since start {pct(a.returnSincePct)} vs {pct(a.benchmarkSincePct)}</p>
-                      </div>
-                      <div className="text-right"><p className="text-[13px] font-semibold tabular-nums text-ink">{crore(a.nav)}</p><p className="text-[11px] text-ink-3">{a.sharePct}%</p></div>
-                    </div>
-                    <div className="mt-2"><Meter value={a.sharePct} /></div>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+            <InvestmentMap investorId={s.investorId} accounts={s.accounts} onOpenWallet={() => setTab("Whole wallet")} />
           </div>
 
           <div className="space-y-4">
@@ -368,7 +357,7 @@ export default function ClientPage() {
       {tab === "Market & activity" && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
           <Card>
-            <CardTitle right={<span className="text-[10.5px] text-ink-4">{market?.source}</span>}>Market news for what they hold</CardTitle>
+            <CardTitle right={<span className="text-[10.5px] text-ink-4">Live market news</span>}>Market news for what they hold</CardTitle>
             {intel.length ? <ul>{intel.slice(0, 6).map((i) => <IntelRow key={i.id ?? i.headline} i={i} />)}</ul> : <p className="text-[12.5px] text-ink-3">No market reading yet. Use “Read the market” above.</p>}
             <p className="mt-3 text-[10.5px] leading-snug text-ink-4">Public instrument and sector names only: nothing about this person is sent. Context, not advice; no computed figure changes.</p>
           </Card>

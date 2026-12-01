@@ -107,7 +107,9 @@ async function plan(msg: string, sc: Sc): Promise<Call[]> {
     return [{ name: "get_transactions", args: { ...scope, types, from: "2025-12-31" } }];
   }
   if (has(s, "return", "perform", "benchmark", "decline", "decreas", "contribut", "attribution")) return [{ name: "get_performance", args: { ...scope, period: period(s) } }];
-  return [{ name: "get_portfolio_overview", args: scope }];
+  // Only fall back to the portfolio overview when the question is about the portfolio. Otherwise say so, instead of dumping unrelated numbers.
+  if (has(s, "portfolio", "nav", "worth", "value", "holding", "position", "allocation", "aum", "invested", "overview", "summary", "my money", "how am i")) return [{ name: "get_portfolio_overview", args: scope }];
+  return [];
 }
 
 async function explain(c: Call, out: any, ctx: ToolCtx): Promise<string> {
@@ -189,6 +191,12 @@ export async function offlineRun(input: AgentInput, ctx: ToolCtx, emit: (e: Agen
   const analytics = await planAnalytics(input.message, { scope_kind: sc.scope_kind, scope_id: sc.scope_id });
   const intent = analytics ? null : await planIntent(input.message, sc, ctx);
   const calls = intent?.calls ?? (await plan(input.message, sc));
+  if (!calls.length) {
+    emit({ type: "text", delta: "I'm not sure what you're asking, and I'd rather not guess with the wrong numbers. Try something like: \"How many clients do we have?\", \"Which clients are at risk?\", \"Show Farah Siddiqui's portfolio\", \"Any high alerts?\" or \"Brief me on today\"." });
+    emit({ type: "followups", items: ["How many clients do we have?", "Which clients are at risk?", "Brief me on today"] });
+    emit({ type: "done", toolsUsed: [], engine: "offline" });
+    return;
+  }
   const sources = new Map<string, Source>();
   const used: string[] = [];
   const texts: string[] = [];

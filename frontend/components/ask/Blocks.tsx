@@ -97,17 +97,16 @@ function Allocation({ data, note, title }: Extract<Block, { type: "allocation" }
   return (
     <Card title={title ?? "Asset allocation"}>
       <div className="flex flex-col items-center gap-4 sm:flex-row">
+        {/* Fixed size, no entry animation: a responsive container measured inside the animated chat bubble can read 0 and draw nothing. */}
         <div className="h-44 w-44 shrink-0">
-          <ResponsiveContainer>
-            <PieChart>
-              <Pie data={data} dataKey="weight" innerRadius={52} outerRadius={78} paddingAngle={2} stroke="none">
-                {data.map((_, i) => (
-                  <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-                ))}
-              </Pie>
-              <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} />
-            </PieChart>
-          </ResponsiveContainer>
+          <PieChart width={176} height={176}>
+            <Pie data={data} dataKey="weight" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={2} stroke="none" isAnimationActive={false}>
+              {data.map((_, i) => (
+                <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+              ))}
+            </Pie>
+            <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} />
+          </PieChart>
         </div>
         <ul className="w-full space-y-2">
           {data.map((d, i) => (

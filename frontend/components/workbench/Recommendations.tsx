@@ -22,6 +22,7 @@ export default function Recommendations({ path, onOpenTab }: { path: string; onO
   const { data, error, loading, reload } = useApi<RecommendationSet>(path);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
 
   async function start(r: Recommendation) {
     if (r.action?.kind !== "DECISION") return;
@@ -52,7 +53,7 @@ export default function Recommendations({ path, onOpenTab }: { path: string; onO
     <Card className="border-brand-100 bg-gradient-to-br from-brand-50/60 to-white" pad="p-4">
       <CardTitle right={<span className="text-[11px] text-ink-4">as of {data.asOf}</span>}>Recommendations</CardTitle>
       <ul className="divide-y divide-line/60">
-        {data.items.map((r) => {
+        {(all ? data.items : data.items.slice(0, 2)).map((r) => {
           const open = r.decisions.find((d) => d.open);
           const act = r.action;
           return (
@@ -65,10 +66,12 @@ export default function Recommendations({ path, onOpenTab }: { path: string; onO
                   </p>
                   <p className="mt-1 text-[12.5px] leading-snug text-ink-3">{r.why}</p>
                   {r.evidence.length > 0 && (
-                    <ul className="mt-1.5 space-y-0.5">
-                      {r.evidence.slice(0, 4).map((e, i) => <li key={i} className="text-[11.5px] text-ink-4">· {e}</li>)}
-                      {r.evidence.length > 4 && <li className="text-[11.5px] text-ink-4">· and {r.evidence.length - 4} more</li>}
-                    </ul>
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-[11.5px] font-medium text-brand-700 hover:underline">Why ({r.evidence.length})</summary>
+                      <ul className="mt-1 space-y-0.5">
+                        {r.evidence.map((e, i) => <li key={i} className="text-[11.5px] text-ink-4">· {e}</li>)}
+                      </ul>
+                    </details>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -93,6 +96,11 @@ export default function Recommendations({ path, onOpenTab }: { path: string; onO
           );
         })}
       </ul>
+      {data.items.length > 2 && (
+        <button type="button" onClick={() => setAll((a) => !a)} className="focus-ring mt-2 rounded text-[12px] font-medium text-brand-700 hover:underline">
+          {all ? "Show fewer" : `Show ${data.items.length - 2} more`}
+        </button>
+      )}
       {err && <p className="mt-2 text-[12px] text-rose-600" role="alert">{err}</p>}
     </Card>
   );

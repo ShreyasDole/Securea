@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Check, CheckCircle2, CircleAlert, Lock, ShieldAlert, X } from "lucide-react";
 import { Button, Panel, Pill } from "@/components/workbench/Parts";
+import Journey from "@/components/workbench/Journey";
 import { send } from "@/lib/api-write";
 import { useUser } from "@/lib/user-context";
 import { useApi } from "@/lib/use-api";
@@ -13,28 +14,6 @@ import { cn } from "@/lib/utils";
 
 const words = (s: string) => s.replace(/_/g, " ").toLowerCase();
 const CHECK_ICON = { pass: <CheckCircle2 size={15} className="text-emerald-500" />, warn: <CircleAlert size={15} className="text-amber-500" />, fail: <ShieldAlert size={15} className="text-rose-500" /> };
-
-function Tracker({ d }: { d: DecisionDetail }) {
-  const idx = d.plan.findIndex((s) => s.stage === d.stage);
-  const ended = d.stage === "REJECTED" || d.stage === "WITHDRAWN";
-  return (
-    <ol className="flex flex-wrap gap-y-3">
-      {d.plan.map((s, i) => {
-        const done = !ended && (d.stage === "CLOSED" || (idx >= 0 && i < idx));
-        const now = !ended && i === idx && d.stage !== "CLOSED";
-        return (
-          <li key={s.stage} className="flex min-w-[120px] flex-1 items-start gap-2">
-            <span className={cn("mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold", done ? "bg-emerald-500 text-white" : now ? "bg-brand-500 text-white shadow-glow" : "bg-canvas text-ink-4")}>{done ? <Check size={13} /> : i + 1}</span>
-            <span className="min-w-0 pr-2">
-              <span className={cn("block text-[12.5px] font-medium", now ? "text-brand-700" : done ? "text-ink" : "text-ink-3")}>{s.label}</span>
-              {s.role && <span className="block text-[11px] text-ink-4">{s.role}</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
 
 function ActionPanel({ d, onDone }: { d: DecisionDetail; onDone: () => void }) {
   const { userId } = useUser();
@@ -198,7 +177,7 @@ export default function DecisionPage() {
         </p>
         {d.outcome && <p className="mt-3 rounded-2xl bg-canvas px-4 py-2.5 text-[13px] text-ink-2">{d.outcome}</p>}
         {sentBack && <p className="mt-3 rounded-2xl bg-amber-50 px-4 py-2.5 text-[12.5px] text-amber-900">Sent back by {sentBack.actorName}: {sentBack.note}</p>}
-        <div className="mt-5"><Tracker d={d} /></div>
+        <div className="mt-5"><Journey d={d} /></div>
       </Panel>
 
       <ActionPanel d={d} onDone={reload} />

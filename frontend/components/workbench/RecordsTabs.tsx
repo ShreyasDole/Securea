@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { useLivePrices } from "@/lib/use-live";
+import { LiveBadge, LivePrice } from "./LiveParts";
 import RelationshipGraph, { type GraphData } from "./RelationshipGraph";
 import DocumentsTab from "./DocumentsTab";
 import { Pill } from "./Parts";
@@ -39,6 +42,8 @@ export default function RecordsTabs({ tab, investorId }: { tab: Exclude<RecordTa
   const { me } = useUser();
   const portfolio = useApi<Portfolio>(tab === "Holdings" ? `/api/workbench/investors/${investorId}/portfolio` : null);
   const profile = useApi<Profile>(tab === "Records" ? `/api/workbench/investors/${investorId}` : null);
+  const live = useLivePrices(tab === "Holdings" ? `/api/workbench/investors/${encodeURIComponent(investorId)}/live` : null);
+  const liveBySym = new Map((live.data?.items ?? []).map((i) => [i.symbol.toUpperCase(), i]));
   const timeline = useApi<TimelineRow[]>(tab === "Timeline" ? `/api/workbench/investors/${investorId}/timeline` : null);
   const graph = useApi<GraphData>(tab === "Relationships" ? `/api/workbench/investors/${investorId}/graph` : null);
 
@@ -51,21 +56,42 @@ export default function RecordsTabs({ tab, investorId }: { tab: Exclude<RecordTa
           <p className="text-sm text-ink-3">Loading…</p>
         ) : (
           <div className="overflow-x-auto">
-            <p className="mb-3 text-[12px] text-ink-3">{crore(portfolio.data.nav)} managed as of {portfolio.data.asOf}; {portfolio.data.unrealisedGainPct.toFixed(1)}% gain on cost.</p>
-            <table className="w-full min-w-[520px] text-left text-[12px]">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12px] text-ink-3">{crore(portfolio.data.nav)} managed as of {portfolio.data.asOf}; {portfolio.data.unrealisedGainPct.toFixed(1)}% gain on cost.</p>
+              <LiveBadge live={live.data} failed={live.failed} />
+            </div>
+            {live.data && live.data.priced > 0 && (
+              <p className="mb-3 rounded-xl bg-canvas px-3 py-2 text-[12px] text-ink-2">
+                Live equity value {crore(live.data.livePricedValue)}{" "}
+                <span className={cn("font-medium", live.data.deltaInr >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                  ({live.data.deltaInr >= 0 ? "+" : "−"}{crore(Math.abs(live.data.deltaInr))}{live.data.deltaPct != null ? `, ${live.data.deltaPct >= 0 ? "+" : ""}${live.data.deltaPct.toFixed(2)}%` : ""})
+                </span>{" "}
+                against the {portfolio.data.asOf} close. Indicative only; the official NAV above is unchanged.
+              </p>
+            )}
+            <table className="w-full min-w-[640px] text-left text-[12px]">
               <thead className="text-[10.5px] uppercase tracking-wider text-ink-3">
-                <tr><th className="pb-2 font-medium">Instrument</th><th className="pb-2 font-medium">Sector</th><th className="pb-2 font-medium">Value</th><th className="pb-2 font-medium">Gain</th><th className="pb-2 text-right font-medium">% of NAV</th></tr>
+                <tr><th className="pb-2 font-medium">Instrument</th><th className="pb-2 font-medium">Sector</th><th className="pb-2 font-medium">Value</th><th className="pb-2 font-medium">Gain</th><th className="pb-2 font-medium">Live price</th><th className="pb-2 text-right font-medium">% of NAV</th></tr>
               </thead>
               <tbody>
-                {portfolio.data.top.slice(0, 15).map((h) => (
-                  <tr key={h.symbol} className="border-t border-line">
-                    <td className="py-2 pr-3"><p className="font-medium text-ink">{h.name}</p><p className="text-[11px] text-ink-3">{h.symbol}</p></td>
-                    <td className="py-2 pr-3 text-ink-2">{h.sector ?? "n/a"}</td>
-                    <td className="py-2 pr-3 text-ink-2">{crore(h.value)}</td>
-                    <td className={cn("py-2 pr-3", h.gainPct >= 0 ? "text-emerald-600" : "text-rose-600")}>{h.gainPct.toFixed(1)}%</td>
-                    <td className="py-2 text-right font-medium text-ink">{h.weight.toFixed(1)}%</td>
-                  </tr>
-                ))}
+                {portfolio.data.top.slice(0, 15).map((h) => {
+                  const lv = liveBySym.get(h.symbol.toUpperCase());
+                  return (
+                    <tr key={h.symbol} className="border-t border-line">
+                      <td className="py-2 pr-3">
+                        <Link href={`/workbench/stocks/${encodeURIComponent(h.symbol)}`} className="focus-ring group block rounded" title={`Open ${h.symbol}: chart, valuation and fundamentals`}>
+                          <p className="font-medium text-ink group-hover:text-brand-700 group-hover:underline">{h.name}</p>
+                          <p className="text-[11px] text-ink-3">{h.symbol}</p>
+                        </Link>
+                      </td>
+                      <td className="py-2 pr-3 text-ink-2">{h.sector ?? "n/a"}</td>
+                      <td className="py-2 pr-3 text-ink-2">{crore(h.value)}</td>
+                      <td className={cn("py-2 pr-3", h.gainPct >= 0 ? "text-emerald-600" : "text-rose-600")}>{h.gainPct.toFixed(1)}%</td>
+                      <td className="py-2 pr-3"><LivePrice item={lv} /></td>
+                      <td className="py-2 text-right font-medium text-ink">{h.weight.toFixed(1)}%</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

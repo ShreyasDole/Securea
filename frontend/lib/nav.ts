@@ -7,7 +7,7 @@ export interface NavTab { key: NavKey; href: string; label: string; also?: strin
 const BASE: Record<NavKey, { href: string; also?: string[] }> = {
   queue: { href: "/workbench/queue" },
   desk: { href: "/workbench/desk" },
-  clients: { href: "/workbench/clients", also: ["/workbench/portfolios"] },
+  clients: { href: "/workbench/clients", also: ["/workbench/portfolios", "/workbench/stocks"] },
   decisions: { href: "/workbench/decisions" },
   models: { href: "/workbench/models" },
   controls: { href: "/workbench/connections" },

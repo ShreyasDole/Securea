@@ -89,7 +89,7 @@ export async function register(app: FastifyInstance) {
     const strategies = [...new Set(a.all.map((x) => x.portfolioId))];
     const intel = await listIntelFor(strategies);
     const mk = await refreshStatusFor(strategies);
-    const market = { ...mk, refreshEveryMs: MARKET_REFRESH_MS, source: "Gemini with Google Search grounding", strategies: a.all.map((x) => x.strategy).filter((v, i, arr) => arr.indexOf(v) === i) };
+    const market = { ...mk, refreshEveryMs: MARKET_REFRESH_MS, source: "Live market news", strategies: a.all.map((x) => x.strategy).filter((v, i, arr) => arr.indexOf(v) === i) };
 
     if (!a.full) {
       const c = await computeInvestorState(id, await cachedFindings(), a.mine.map((x) => x.accountId));

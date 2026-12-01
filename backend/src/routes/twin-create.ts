@@ -14,6 +14,21 @@ import { q } from "../db/client.js";
 import { activateDraft, attachDocuments, createDraft, DuplicateInvestor, getDraft, Invalid, listDrafts, requireCreator, reviewDraft, updateDraft } from "../twins/create.js";
 
 export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req: any) => Promise<Principal>) {
+  /** A database failure in words a person can act on. The raw text goes to the log, never to the screen. */
+  const plain = (e: any): string => {
+    const col = e?.column ? ` (${String(e.column).replace(/_/g, " ")})` : "";
+    switch (e?.code) {
+      case "22003": return "One of the numbers is too large to store. Check the amounts, for example a goal's target amount.";
+      case "22007": case "22008": return "One of the dates is not valid. Use the format YYYY-MM-DD.";
+      case "22P02": return "One of the values is in the wrong format. Check the numbers and dates you entered.";
+      case "23502": return `A required field is missing${col}.`;
+      case "23503": return "Something this record refers to does not exist, for example an unknown portfolio or relationship manager.";
+      case "23505": return "A record with the same details already exists.";
+      case "23514": return `One of the values is not allowed${col}.`;
+      case "40P01": case "55P03": return "The system was busy with another change. Please try again in a moment.";
+      default: return typeof e?.message === "string" && e.message && !/^(select|insert|update|delete)\b/i.test(e.message) ? e.message : "Something went wrong while saving. Please try again; if it keeps happening, tell your administrator.";
+    }
+  };
   const guard = async (reply: any, fn: () => Promise<unknown>, ok = 200) => {
     try {
       return reply.code(ok).send(await fn());
@@ -21,7 +36,8 @@ export function registerTwinCreateRoutes(app: FastifyInstance, principalOf: (req
       if (e instanceof AccessDenied) throw e;
       if (e instanceof Invalid) return reply.code(422).send({ error: e.message, problems: e.problems });
       if (e instanceof DuplicateInvestor) return reply.code(409).send({ error: e.message, existing: e.existing });
-      return reply.code(400).send({ error: e.message });
+      app.log.error({ err: e, code: e?.code }, "twin onboarding step failed");
+      return reply.code(400).send({ error: plain(e) });
     }
   };
 

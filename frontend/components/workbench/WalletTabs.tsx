@@ -2,6 +2,7 @@
 
 import { AlertTriangle, CalendarClock, FileText } from "lucide-react";
 import { Card, CardTitle, Chip, Empty, Tile } from "@/components/workbench/ui";
+import AddOutsideForm from "./AddOutsideForm";
 import { crore, useApi } from "@/lib/use-api";
 import type { SipsResponse, WalletItem, WalletView } from "@/lib/wallet";
 import { cn } from "@/lib/utils";
@@ -32,13 +33,14 @@ function Source({ i }: { i: Pick<WalletItem, "source" | "asOf" | "ageDays" | "st
 }
 
 export function WalletTab({ id }: { id: string }) {
-  const { data: w, error, loading } = useApi<WalletView>(`/api/clients/${id}/wallet-view`);
+  const { data: w, error, loading, reload } = useApi<WalletView>(`/api/clients/${id}/wallet-view`);
   if (loading && !w) return <p className="py-10 text-center text-sm text-ink-3">Reading the whole wallet…</p>;
   if (error || !w) return <p className="py-10 text-center text-sm text-rose-600">{error ?? "Not available"}</p>;
   const nothing = w.heldAway.categories.length === 0 && w.protection.items.length === 0;
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end"><AddOutsideForm investorId={id} mode="any" onSaved={reload} /></div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="With us (PMS)" value={crore(w.inHouse.navInr)} sub={w.totals.inHouseSharePct != null ? `${w.totals.inHouseSharePct}% of what we can see` : undefined} tone="blue" />
         <Tile label="Held elsewhere" value={crore(w.heldAway.totalInr)} sub={`${w.heldAway.categories.reduce((n, c) => n + c.count, 0)} product(s)`} tone="violet" />
@@ -111,12 +113,13 @@ export function WalletTab({ id }: { id: string }) {
 }
 
 export function SipsTab({ id }: { id: string }) {
-  const { data, error, loading } = useApi<SipsResponse>(`/api/clients/${id}/sips-view`);
+  const { data, error, loading, reload } = useApi<SipsResponse>(`/api/clients/${id}/sips-view`);
   if (loading && !data) return <p className="py-10 text-center text-sm text-ink-3">Reading the SIPs…</p>;
   if (error || !data) return <p className="py-10 text-center text-sm text-rose-600">{error ?? "Not available"}</p>;
-  if (!data.sips.length) return <Card><Empty>No SIP is on record for this client.</Empty></Card>;
+  if (!data.sips.length) return <div className="space-y-4"><div className="flex justify-end"><AddOutsideForm investorId={id} mode="sip" onSaved={reload} /></div><Card><Empty>No SIP is on record for this client. If they invest in other funds through a SIP, add it here.</Empty></Card></div>;
   return (
     <div className="space-y-4">
+      <div className="flex justify-end"><AddOutsideForm investorId={id} mode="sip" onSaved={reload} /></div>
       {data.sips.map((s) => (
         <Card key={s.sipId}>
           <div className="flex flex-wrap items-start justify-between gap-3">

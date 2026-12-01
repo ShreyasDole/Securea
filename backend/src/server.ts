@@ -35,6 +35,9 @@ import * as models from "./routes/models.js";
 import * as products from "./routes/products.js";
 import * as presales from "./routes/presales.js";
 import * as wallet from "./routes/wallet.js";
+import * as live from "./routes/live.js";
+import { seedPmsClientSips } from "./predict/pms-sips.js";
+import * as market from "./routes/market.js";
 
 if (authMode() === "jwt") secretCheck();
 else console.warn("[auth] WARNING: AUTH_MODE=demo. The x-user-id header is trusted as identity and demo passwords may be seeded. Never use this outside local development; set AUTH_MODE=jwt and AUTH_SECRET.");
@@ -62,8 +65,9 @@ await migrate((s) => app.log.info(s));
 await migrateDocuments();
 await migrateWriteLayer();
 await migrateTwinDrafts();
+await seedPmsClientSips().then((n) => n && app.log.info(`[seed] added ${n} demo SIPs for PMS clients`));
 
-for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions, recommendations, reportSharing, nba, models, products, presales, wallet]) {
+for (const m of [core, workbench, twin, auth, approvals, conversations, predictions, alerts, documents, twinCreate, reports, analytics, clientTwins, desk, decisions, recommendations, reportSharing, nba, models, products, presales, wallet, live, market]) {
   await m.register(app);
 }
 

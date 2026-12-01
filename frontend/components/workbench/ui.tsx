@@ -9,13 +9,13 @@ import { cn } from "@/lib/utils";
 export const HEALTH_COLOR = { HEALTHY: "#22B573", WATCH: "#F59E0B", AT_RISK: "#F43F5E" } as const;
 export const PALETTE = ["#2F6BFF", "#7C5CFF", "#22B573", "#F59E0B", "#F43F5E", "#06B6D4", "#94A3B8"];
 
-export function Card({ children, className, pad = "p-4" }: { children: React.ReactNode; className?: string; pad?: string }) {
+export function Card({ children, className, pad = "p-5" }: { children: React.ReactNode; className?: string; pad?: string }) {
   return <section className={cn("rounded-2xl border border-line/80 bg-white shadow-chip", pad, className)}>{children}</section>;
 }
 
 export function CardTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div className="mb-3 flex items-center justify-between gap-3">
+    <div className="mb-4 flex items-center justify-between gap-3">
       <h2 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">{children}</h2>
       {right}
     </div>

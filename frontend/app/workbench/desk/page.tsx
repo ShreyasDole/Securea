@@ -136,7 +136,7 @@ export default function DeskPage() {
                 <ul className="mt-1.5 list-disc pl-4 text-[11.5px] text-ink-3">{o.reasons.map((r, i) => <li key={i}>{typeof r === "string" ? r : JSON.stringify(r)}</li>)}</ul>
                 <p className="mt-1 text-[11px] text-ink-4">Checks: {o.gatesPassed} of {o.gatesTotal} passed{o.blocked ? ` · blocked by ${o.gates.filter((g) => !g.passed).map((g) => words(g.name)).join(", ")}` : ""}{o.modelVersion ? ` · ${o.modelVersion}` : ""}</p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  <Link href={`/workbench/clients/${o.investorId}`} className={btn} title="Open this client's page to prepare the proposal">Open proposal</Link>
+                  <Link href={`/workbench/desk/${encodeURIComponent(o.nbaId)}`} className={btn} title="Open the proposal brief: why, the checks it passed and what happens next">Open proposal</Link>
                   <button className={btn} onClick={() => run("Snoozed for 7 days.", () => snoozeNba(userId, o.nbaId, snoozeUntil(7)))}>Snooze 7 days</button>
                   <button className={btn} onClick={() => setDismissing(dismissing === o.nbaId ? null : o.nbaId)}>Dismiss</button>
                   <button className={btn} onClick={() => openExplain(o.nbaId)}>Explain</button>

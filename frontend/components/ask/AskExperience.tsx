@@ -357,7 +357,7 @@ export default function AskExperience() {
                 ref={inputRef}
                 value={input}
                 onChange={(e) => { setInput(e.target.value); setPicked(null); }}
-                placeholder={started ? "Ask a follow-upâ€¦" : "Ask me anythingâ€¦"}
+                placeholder={started ? "Ask a follow-up…" : "Ask me anything…"}
                 aria-label="Ask SECUREA"
                 className="min-w-0 flex-1 bg-transparent px-2 text-[13.5px] text-ink outline-none placeholder:text-ink-4"
               />
@@ -441,7 +441,7 @@ function MessageView({ m, onRate, onRemember }: { m: Msg; onRate: (v: 1 | -1) =>
         <Orb size={14} state={streaming ? "thinking" : "idle"} className="!h-8 !w-8" />
       </div>
       <div className="min-w-0 flex-1 space-y-3">
-        {streaming && m.steps.length === 0 && <p className="flex items-center gap-2 text-[12px] text-brand-600"><span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />Thinkingâ€¦</p>}
+        {streaming && m.steps.length === 0 && <p className="flex items-center gap-2 text-[12px] text-brand-600"><span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" />Thinking…</p>}
         {m.steps.length > 0 &&
           (streaming ? (
             <ul className="space-y-1" aria-label="Progress">
@@ -456,7 +456,7 @@ function MessageView({ m, onRate, onRemember }: { m: Msg; onRate: (v: 1 | -1) =>
               })}
             </ul>
           ) : (
-            <p className="text-[11px] text-ink-3">{m.steps.length} step{m.steps.length > 1 ? "s" : ""} Â· {m.steps.join(" â†’ ")}</p>
+            <p className="text-[11px] text-ink-3">{m.steps.length} step{m.steps.length > 1 ? "s" : ""} · {m.steps.join(" → ")}</p>
           ))}
 
         {m.blocks.map((b, i) => (
@@ -481,7 +481,6 @@ function MessageView({ m, onRate, onRemember }: { m: Msg; onRate: (v: 1 | -1) =>
                   <Plus size={12} className={cn("transition-transform", showSources && "rotate-45")} /> {m.sources.length} sources
                 </button>
               )}
-              {m.engine && <span>{m.engine === "gemini" ? "Gemini" : m.engine === "offline" ? "Built-in planner" : "Demo"}</span>}
               <span className="ml-auto flex items-center gap-0.5">
                 <button
                   aria-label="Copy answer"

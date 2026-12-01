@@ -131,6 +131,8 @@ function validate(p: Principal, input: DraftInput): string[] {
   for (const g of input.goals ?? []) {
     if (!g.goal_name?.trim()) out.push("Every goal needs a name.");
     if (g.target_date && !ISO.test(g.target_date)) out.push(`Goal "${g.goal_name}": the target date must be YYYY-MM-DD.`);
+    if (g.target_amount_inr != null && (!Number.isFinite(Number(g.target_amount_inr)) || Number(g.target_amount_inr) < 0)) out.push(`Goal "${g.goal_name}": the target amount must be a positive number.`);
+    else if (g.target_amount_inr != null && Number(g.target_amount_inr) > 1_000_000_000_000) out.push(`Goal "${g.goal_name}": a target of more than ₹1,00,000 crore looks like a typo. Please check the amount.`);
   }
   for (const a of input.accounts ?? []) if (!a.portfolio_id || !a.account_name) out.push("Every account needs a name and a strategy.");
   void p;

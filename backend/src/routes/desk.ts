@@ -65,23 +65,19 @@ const humanise = (c: string) => c.toLowerCase().replace(/_/g, " ").replace(/^./,
 
 async function twinStates(p: Principal): Promise<InvestorState[]> {
   const visible = new Set(await accessibleAccounts(p));
-  const out: InvestorState[] = [];
   const findings = await cachedFindings();
-  for (const id of await accessibleInvestors(p)) {
+  const states = await Promise.all((await accessibleInvestors(p)).map(async (id): Promise<InvestorState | null> => {
     const all = await investorAccounts(id);
     const mine = all.filter((a) => visible.has(a.accountId));
-    if (!mine.length) continue;
+    if (!mine.length) return null;
     if (mine.length === all.length) {
       const snap = await latestSnapshot(id);
-      if (snap) {
-        out.push(snap.state);
-        continue;
-      }
+      if (snap) return snap.state;
     }
     const c = await computeInvestorState(id, findings, mine.length === all.length ? undefined : mine.map((x) => x.accountId));
-    if (c) out.push(c.state);
-  }
-  return out;
+    return c ? c.state : null;
+  }));
+  return states.filter((s): s is InvestorState => !!s);
 }
 
 
@@ -179,9 +175,10 @@ async function portfolioItems(p: Principal): Promise<QueueItem[]> {
      WHERE a.account_id = ANY($1::text[]) AND p.status = 'ACTIVE' GROUP BY 1,2,3 ORDER BY 1`,
     [ids],
   );
+  const perfs = await Promise.all(rows.map((r: any) => performance(r.accounts, "1Y" as Period, r.benchmark_id, { attribution: false })));
   const out: QueueItem[] = [];
-  for (const r of rows) {
-    const perf = await performance(r.accounts, "1Y" as Period, r.benchmark_id, { attribution: false });
+  for (const [i, r] of rows.entries()) {
+    const perf = perfs[i];
     if (perf.excessPct == null || perf.excessPct > -2) continue;
     out.push({
       id: `UNDERPERFORMING:${r.portfolio_id}`, kind: "UNDERPERFORMING", group: "Portfolio", severity: perf.excessPct <= -4 ? "high" : "medium",
@@ -195,8 +192,9 @@ async function portfolioItems(p: Principal): Promise<QueueItem[]> {
 
 async function eventItems(states: InvestorState[]): Promise<QueueItem[]> {
   const items: QueueItem[] = [];
-  for (const s of states) {
-    for (const e of (await listEvents(s.investorId, 6)).filter((x) => (x.kind === "MARKET_ALERT" || x.kind === "PREDICTIVE_ALERT") && x.severity !== "low").slice(0, 2)) {
+  const events = await Promise.all(states.map((s) => listEvents(s.investorId, 6)));
+  for (const [i, s] of states.entries()) {
+    for (const e of events[i].filter((x) => (x.kind === "MARKET_ALERT" || x.kind === "PREDICTIVE_ALERT") && x.severity !== "low").slice(0, 2)) {
       items.push({
         id: `MARKET:${s.investorId}:${e.id}`, kind: "MARKET_ALERT", group: "Portfolio", severity: e.severity, title: e.title, detail: `${s.name}: ${e.detail}`,
         entity: { type: "INVESTOR", id: s.investorId, name: s.name }, roles: e.kind === "PREDICTIVE_ALERT" ? ["ROLE_RM", "ROLE_PM", "ROLE_ANALYST"] : ["ROLE_PM", "ROLE_ANALYST"], href: `/workbench/clients/${s.investorId}`,
@@ -266,15 +264,24 @@ export async function register(app: FastifyInstance) {
     const p = await principalOf(req);
     const role = p.role as RoleId;
     const canSeePortfolios = (await accessibleAccounts(p)).length > 0;
-    const states = canSeePortfolios ? await twinStates(p) : [];
     const hideNames = !can(p, "VIEW_INVESTOR_PII");
+    // Everything below is independent: run it side by side instead of one query after another.
+    const [states, covered, portfolio, approvals, decisions, findings] = await Promise.all([
+      canSeePortfolios ? twinStates(p) : Promise.resolve([] as InvestorState[]),
+      coveredByOpenDecisions(),
+      canSeePortfolios ? portfolioItems(p) : Promise.resolve([] as QueueItem[]),
+      approvalItems(p),
+      decisionItems(p),
+      findingItems(p).catch(() => [] as QueueItem[]),
+    ]);
+    const events = canSeePortfolios ? await eventItems(states) : [];
     const items = collapse([
-      ...clientItems(states, await coveredByOpenDecisions()),
-      ...(canSeePortfolios ? await eventItems(states) : []),
-      ...(canSeePortfolios ? await portfolioItems(p) : []),
-      ...(await approvalItems(p)),
-      ...(await decisionItems(p)),
-      ...(await findingItems(p).catch(() => [])),
+      ...clientItems(states, covered),
+      ...events,
+      ...portfolio,
+      ...approvals,
+      ...decisions,
+      ...findings,
     ], hideNames).filter((i) => i.roles.includes(role) || i.kind === "APPROVAL" || i.kind === "DECISION");
     items.sort((a, b) => Number(!!b.approval?.canDecide) - Number(!!a.approval?.canDecide) || SEV_RANK[a.severity] - SEV_RANK[b.severity] || a.title.localeCompare(b.title));
     const count = (s: Sev) => items.filter((i) => i.severity === s).length;
