@@ -12,7 +12,7 @@ export function LiveBadge({ live, failed }: { live: LiveBook | null; failed: boo
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-3" title={`${live.source}. ${live.priced} of ${live.equityPositions} equity positions priced.`}>
       <span className={cn("h-2 w-2 rounded-full", failed ? "bg-amber-400" : live.marketOpen ? "animate-pulse bg-emerald-500" : "bg-slate-400")} />
-      {failed ? "Refresh failed, showing last reading" : live.marketOpen ? "Live (delayed)" : "Market closed, last price"} · updated {t}
+      {failed ? "Refresh failed, showing last reading" : live.marketOpen ? "Live" : "Market closed, last price"} · updated {t}
     </span>
   );
 }

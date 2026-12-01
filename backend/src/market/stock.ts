@@ -1,6 +1,6 @@
 // One stock's detail page: price history, quote, valuation and fundamentals, from Yahoo Finance (unofficial, delayed, indicative).
 // Yahoo's fundamentals need a session cookie and a "crumb"; both are fetched once and reused. Nothing here is stored or feeds the books.
-import { marketOpenNow, yahooSymbol } from "./live.js";
+import { liveQuotes, marketOpenNow, yahooSymbol } from "./live.js";
 
 const UA = "Mozilla/5.0";
 const TIMEOUT_MS = 8_000;
@@ -73,16 +73,18 @@ async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Prom
 }
 
 export async function stockDetail(symbol: string, range: Range) {
-  const [sum, hist] = await Promise.all([
+  const [sum, hist, lq] = await Promise.all([
     cached(`s:${symbol}`, 300_000, () => summaryRaw(symbol).catch(() => null)),
     cached(`h:${symbol}:${range}`, range === "1D" ? 60_000 : 300_000, () => historyRaw(symbol, range).catch(() => null)),
+    // the price itself always comes from the short-lived live quote (15s), never from the 5-minute fundamentals or chart caches
+    liveQuotes([symbol]).then((m) => m.get(symbol) ?? null).catch(() => null),
   ]);
   if (!sum && !hist) return null;
   const sd = sum?.summaryDetail ?? {}, ks = sum?.defaultKeyStatistics ?? {}, fd = sum?.financialData ?? {}, pr = sum?.price ?? {}, ap = sum?.assetProfile ?? {};
   const m = hist?.meta ?? {};
-  const price = num(pr.regularMarketPrice) ?? num(m.regularMarketPrice);
+  const price = lq?.price ?? num(pr.regularMarketPrice) ?? num(m.regularMarketPrice);
   // Never m.chartPreviousClose: for a 1M or 1Y chart that is the close before the range began, not yesterday's.
-  const prev = num(sd.previousClose) ?? num(pr.regularMarketPreviousClose) ?? num(m.previousClose);
+  const prev = lq?.previousClose ?? num(sd.previousClose) ?? num(pr.regularMarketPreviousClose) ?? num(m.previousClose);
   return {
     symbol,
     source: "Yahoo Finance (delayed, indicative)",
@@ -103,7 +105,7 @@ export async function stockDetail(symbol: string, range: Range) {
       week52Low: num(m.fiftyTwoWeekLow) ?? num(sd.fiftyTwoWeekLow),
       volume: num(m.regularMarketVolume) ?? num(sd.volume),
       marketCap: num(pr.marketCap) ?? num(sd.marketCap),
-      quoteTime: m.regularMarketTime ? new Date(Number(m.regularMarketTime) * 1000).toISOString() : null,
+      quoteTime: lq?.quoteTime ?? (m.regularMarketTime ? new Date(Number(m.regularMarketTime) * 1000).toISOString() : null),
     },
     valuation: {
       trailingPE: num(sd.trailingPE),

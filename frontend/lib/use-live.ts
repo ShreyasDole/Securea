@@ -26,7 +26,7 @@ export interface LiveBook {
 }
 
 /** Polls the live-price overlay. Keeps the last good reading if a refresh fails, and pauses while the tab is hidden. */
-export function useLivePrices(path: string | null, everyMs = 30_000) {
+export function useLivePrices(path: string | null, everyMs = 15_000) {
   const { userId } = useUser();
   const [data, setData] = useState<LiveBook | null>(null);
   const [failed, setFailed] = useState(false);

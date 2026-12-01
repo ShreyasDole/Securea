@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardTitle, Chip } from "@/components/workbench/ui";
-import { crore, useApi } from "@/lib/use-api";
+import { crore } from "@/lib/use-api";
+import { usePolledApi } from "@/lib/use-polled";
 import { cn } from "@/lib/utils";
 
 const RANGES = ["1D", "1M", "6M", "1Y", "5Y"] as const;
@@ -24,6 +25,7 @@ interface Stock {
   quote: { price: number | null; previousClose: number | null; change: number | null; changePct: number | null; dayHigh: number | null; dayLow: number | null; week52High: number | null; week52Low: number | null; volume: number | null; marketCap: number | null; quoteTime: string | null };
   valuation: { trailingPE: number | null; forwardPE: number | null; priceToBook: number | null; eps: number | null; bookValue: number | null; dividendYieldPct: number | null; beta: number | null; priceToSales: number | null };
   fundamentals: { revenue: number | null; revenueGrowthPct: number | null; grossMarginPct: number | null; operatingMarginPct: number | null; profitMarginPct: number | null; roePct: number | null; roaPct: number | null; debtToEquity: number | null; currentRatio: number | null; freeCashflow: number | null; totalCash: number | null; totalDebt: number | null };
+  range: string;
   history: { t: string; close: number }[];
   fundamentalsAvailable: boolean;
 }
@@ -47,7 +49,24 @@ export default function StockPage() {
   const router = useRouter();
   const sym = decodeURIComponent(String(symbol)).toUpperCase();
   const [range, setRange] = useState<Range>("1Y");
-  const { data, error, loading } = useApi<Stock>(`/api/market/stocks/${encodeURIComponent(sym)}?range=${range}`);
+  // refreshes itself: every 15s while the market is open, every minute when it is closed
+  const { data, error, loading, failed } = usePolledApi<Stock>(`/api/market/stocks/${encodeURIComponent(sym)}?range=${range}`, (d) => (d?.marketOpen === false ? 60_000 : 15_000));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const price = data?.quote.price ?? null;
+  const prevPrice = useRef<number | null>(null);
+  const [flash, setFlash] = useState<"up" | "down" | null>(null);
+  useEffect(() => {
+    if (price != null && prevPrice.current != null && price !== prevPrice.current) {
+      setFlash(price > prevPrice.current ? "up" : "down");
+      const t = setTimeout(() => setFlash(null), 1500);
+      prevPrice.current = price;
+      return () => clearTimeout(t);
+    }
+    prevPrice.current = price;
+  }, [price]);
+  const ageSec = data?.quote.quoteTime ? Math.max(0, Math.round((now - Date.parse(data.quote.quoteTime)) / 1000)) : null;
+  const ageText = ageSec == null ? "" : ageSec < 90 ? `${ageSec}s ago` : ageSec < 5400 ? `${Math.round(ageSec / 60)} min ago` : "";
 
   const chart = useMemo(() => (data?.history ?? []).map((p) => ({ t: p.t, close: p.close })), [data]);
   const up = (chart.at(-1)?.close ?? 0) >= (chart[0]?.close ?? 0);
@@ -77,15 +96,17 @@ export default function StockPage() {
                 {data.profile.industry && <p className="mt-0.5 text-[12.5px] text-ink-3">{data.profile.industry}</p>}
               </div>
               <div className="text-right">
-                <p className="text-[26px] font-semibold leading-tight text-ink">{rs(data.quote.price)}</p>
+                <p className={cn("inline-block rounded-lg px-2 text-[26px] font-semibold leading-tight text-ink transition-colors duration-700", flash === "up" && "bg-emerald-100", flash === "down" && "bg-rose-100")}>{rs(data.quote.price)}</p>
                 {data.quote.change != null && data.quote.changePct != null && (
                   <p className={cn("text-[13px] font-medium", data.quote.change >= 0 ? "text-emerald-600" : "text-rose-600")}>
                     {data.quote.change >= 0 ? "+" : ""}{data.quote.change.toFixed(2)} ({data.quote.changePct >= 0 ? "+" : ""}{data.quote.changePct.toFixed(2)}%) today
                   </p>
                 )}
                 <p className="mt-0.5 flex items-center justify-end gap-1.5 text-[11px] text-ink-4">
-                  <span className={cn("h-1.5 w-1.5 rounded-full", data.marketOpen ? "animate-pulse bg-emerald-500" : "bg-slate-400")} />
-                  {data.marketOpen ? "Live (delayed)" : "Market closed, last price"}{data.quote.quoteTime ? ` · ${new Date(data.quote.quoteTime).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+                  <span className={cn("h-1.5 w-1.5 rounded-full", failed ? "bg-amber-400" : data.marketOpen ? "animate-pulse bg-emerald-500" : "bg-slate-400")} />
+                  {failed ? "Refresh failed, showing the last price" : data.marketOpen ? "Live" : "Market closed"}
+                  {data.quote.quoteTime ? ` · last trade ${new Date(data.quote.quoteTime).toLocaleString("en-IN", data.marketOpen ? { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}${data.marketOpen && ageText ? ` (${ageText})` : ""}` : ""}
+                  {data.marketOpen && !failed ? " · updates every 15s" : ""}
                 </p>
               </div>
             </div>
@@ -104,7 +125,7 @@ export default function StockPage() {
               Price{retPct != null ? <span className={cn("ml-2 text-[11.5px] font-medium normal-case tracking-normal", retPct >= 0 ? "text-emerald-600" : "text-rose-600")}>{retPct >= 0 ? "+" : ""}{retPct.toFixed(1)}% over {range}</span> : null}
             </CardTitle>
             {chart.length ? (
-              <div className="h-72 w-full">
+              <div className={cn("h-72 w-full transition-opacity", data.range !== range && "opacity-50")}>
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={chart} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
                     <defs>

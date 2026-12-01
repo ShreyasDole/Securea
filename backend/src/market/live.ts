@@ -12,7 +12,7 @@ export interface LiveQuote {
   marketState: "OPEN" | "CLOSED";
 }
 
-const TTL_MS = 45_000;
+const TTL_MS = 15_000;
 const TIMEOUT_MS = 6_000;
 const MAX_PARALLEL = 6;
 const cache = new Map<string, { at: number; quote: LiveQuote | null }>();
@@ -71,7 +71,7 @@ function quoteFor(symbol: string): Promise<LiveQuote | null> {
   return p;
 }
 
-/** Quotes for the given symbols. Cached for 45s and shared between users, so ten people watching costs one fetch per symbol. */
+/** Quotes for the given symbols. Cached for 15s and shared between users, so ten people watching costs one fetch per symbol. */
 export async function liveQuotes(symbols: string[]): Promise<Map<string, LiveQuote>> {
   const uniq = [...new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))];
   const out = new Map<string, LiveQuote>();
