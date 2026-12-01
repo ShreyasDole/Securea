@@ -75,7 +75,7 @@ async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Prom
 export async function stockDetail(symbol: string, range: Range) {
   const [sum, hist, lq] = await Promise.all([
     cached(`s:${symbol}`, 300_000, () => summaryRaw(symbol).catch(() => null)),
-    cached(`h:${symbol}:${range}`, range === "1D" ? 60_000 : 300_000, () => historyRaw(symbol, range).catch(() => null)),
+    cached(`h:${symbol}:${range}`, range === "1D" ? 15_000 : 60_000, () => historyRaw(symbol, range).catch(() => null)),
     // the price itself always comes from the short-lived live quote (15s), never from the 5-minute fundamentals or chart caches
     liveQuotes([symbol]).then((m) => m.get(symbol) ?? null).catch(() => null),
   ]);
@@ -85,6 +85,22 @@ export async function stockDetail(symbol: string, range: Range) {
   const price = lq?.price ?? num(pr.regularMarketPrice) ?? num(m.regularMarketPrice);
   // Never m.chartPreviousClose: for a 1M or 1Y chart that is the close before the range began, not yesterday's.
   const prev = lq?.previousClose ?? num(sd.previousClose) ?? num(pr.regularMarketPreviousClose) ?? num(m.previousClose);
+  // The chart ends at the live price: the cached candles can be a minute or more behind the quote.
+  const points = [...(hist?.points ?? [])];
+  if (lq && points.length) {
+    const last = points[points.length - 1];
+    if (range === "1D") {
+      if (lq.quoteTime && lq.quoteTime > last.t) points.push({ t: lq.quoteTime, close: lq.price });
+      else points[points.length - 1] = { ...last, close: lq.price };
+    } else if (!lq.quoteTime || lq.quoteTime.slice(0, 10) >= last.t.slice(0, 10)) {
+      points[points.length - 1] = { ...last, close: lq.price }; // today's (or this week's) candle
+    }
+  }
+  // P/E is price over earnings per share, so it moves with the price; day range widens if the price breaks it.
+  const eps = num(ks.trailingEps);
+  const livePE = price != null && eps != null && eps > 0 ? price / eps : null;
+  const hi = [num(m.regularMarketDayHigh) ?? num(sd.dayHigh), price].filter((v): v is number => v != null);
+  const lo = [num(m.regularMarketDayLow) ?? num(sd.dayLow), price].filter((v): v is number => v != null);
   return {
     symbol,
     source: "Yahoo Finance (delayed, indicative)",
@@ -99,8 +115,8 @@ export async function stockDetail(symbol: string, range: Range) {
       previousClose: prev,
       change: price != null && prev ? price - prev : null,
       changePct: price != null && prev ? ((price - prev) / prev) * 100 : null,
-      dayHigh: num(m.regularMarketDayHigh) ?? num(sd.dayHigh),
-      dayLow: num(m.regularMarketDayLow) ?? num(sd.dayLow),
+      dayHigh: hi.length ? Math.max(...hi) : null,
+      dayLow: lo.length ? Math.min(...lo) : null,
       week52High: num(m.fiftyTwoWeekHigh) ?? num(sd.fiftyTwoWeekHigh),
       week52Low: num(m.fiftyTwoWeekLow) ?? num(sd.fiftyTwoWeekLow),
       volume: num(m.regularMarketVolume) ?? num(sd.volume),
@@ -108,9 +124,9 @@ export async function stockDetail(symbol: string, range: Range) {
       quoteTime: lq?.quoteTime ?? (m.regularMarketTime ? new Date(Number(m.regularMarketTime) * 1000).toISOString() : null),
     },
     valuation: {
-      trailingPE: num(sd.trailingPE),
+      trailingPE: livePE ?? num(sd.trailingPE),
       forwardPE: num(sd.forwardPE) ?? num(ks.forwardPE),
-      priceToBook: num(ks.priceToBook),
+      priceToBook: price != null && num(ks.bookValue) ? price / (num(ks.bookValue) as number) : num(ks.priceToBook),
       eps: num(ks.trailingEps),
       bookValue: num(ks.bookValue),
       dividendYieldPct: num(sd.dividendYield) != null ? (num(sd.dividendYield) as number) * 100 : null,
@@ -132,7 +148,7 @@ export async function stockDetail(symbol: string, range: Range) {
       totalDebt: num(fd.totalDebt),
     },
     range,
-    history: hist?.points ?? [],
+    history: points,
     fundamentalsAvailable: !!sum,
   };
 }
